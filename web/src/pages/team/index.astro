@@ -1,0 +1,119 @@
+---
+import Base from "../../layouts/Base.astro";
+---
+<Base title="टीम">
+  <h1 class="font-serif text-4xl">टीम और फ़ोन <span class="text-ink-mute">· Team & phones</span></h1>
+
+  <section class="card mt-6 p-5 sm:p-6">
+    <h2 class="text-xl font-bold">📱 जुड़े हुए फ़ोन · Linked phones</h2>
+    <p class="text-ink-mute">ये फ़ोन सिर्फ़ फ़ोटो भेज सकते हैं, कुछ पढ़ नहीं सकते। खो जाए तो यहाँ से हटा दें।</p>
+    <div id="devices" class="mt-4 divide-y divide-hair"></div>
+  </section>
+
+  <section id="people-card" class="card mt-6 hidden p-5 sm:p-6">
+    <h2 class="text-xl font-bold">👥 लोग · People</h2>
+    <div id="people" class="mt-4 divide-y divide-hair"></div>
+
+    <details class="mt-5 rounded-xl border border-dashed border-hair p-4">
+      <summary class="cursor-pointer font-semibold text-terracotta">+ नया व्यक्ति जोड़ें · Add a person</summary>
+      <form id="add-user" class="mt-4 grid gap-3 sm:grid-cols-2">
+        <input name="name" class="field" placeholder="नाम · Full name" required minlength="2" />
+        <input name="phone" class="field" placeholder="मोबाइल · Mobile (optional)" inputmode="tel" />
+        <input name="username" class="field" placeholder="यूज़रनेम · e.g. clerk2.hilsa" required autocapitalize="none" />
+        <input name="password" class="field" type="text" placeholder="पासवर्ड (8+ अक्षर)" required minlength="8" autocomplete="new-password" />
+        <select name="role" class="field" id="role-select"></select>
+        <select name="office_id" class="field hidden" id="office-select"></select>
+        <button class="btn-primary sm:col-span-2">जोड़ें · Add</button>
+      </form>
+    </details>
+  </section>
+
+  <section id="offices-card" class="card mt-6 hidden p-5 sm:p-6">
+    <h2 class="text-xl font-bold">🏛 कार्यालय · Offices</h2>
+    <div id="offices" class="mt-4 grid gap-2 sm:grid-cols-3"></div>
+    <details class="mt-5 rounded-xl border border-dashed border-hair p-4">
+      <summary class="cursor-pointer font-semibold text-terracotta">+ नया SDO कार्यालय · Add an SDO office</summary>
+      <form id="add-office" class="mt-4 grid gap-3 sm:grid-cols-3">
+        <input name="name" class="field" placeholder="Name · e.g. Hilsa" required />
+        <input name="name_hi" class="field" placeholder="हिंदी नाम · हिलसा" />
+        <input name="code" class="field uppercase" placeholder="Code · HLS" required pattern="[A-Za-z]{2,8}" />
+        <button class="btn-primary sm:col-span-3">जोड़ें · Add office</button>
+      </form>
+    </details>
+  </section>
+
+  <script>
+    import { api, esc, fmtDate, getMe, toast } from "../../lib/api";
+    const $ = (id: string) => document.getElementById(id)!;
+    const ROLE: Record<string, string> = { admin: "ज़िला एडमिन", sdo: "SDO", clerk: "क्लर्क" };
+
+    async function loadDevices() {
+      const ds = await api<any[]>("/api/devices");
+      $("devices").innerHTML = ds.length ? ds.map((d) => `
+        <div class="flex items-center gap-3 py-3">
+          <span class="text-2xl" aria-hidden="true">📱</span>
+          <div class="flex-1"><div class="font-semibold">${esc(d.label)} · ${esc(d.owner)}</div>
+            <div class="text-sm text-ink-mute">जोड़ा ${fmtDate(d.created_at)} · आख़िरी बार ${d.last_seen_at ? fmtDate(d.last_seen_at) : "—"}</div></div>
+          <button data-revoke="${d.id}" class="btn-quiet !min-h-10 !px-3 text-[15px] text-madder">हटाएँ</button>
+        </div>`).join("")
+        : `<p class="py-3 text-ink-mute">कोई फ़ोन नहीं जुड़ा। होम पर “📷 नया पत्र जोड़ें” दबाकर QR स्कैन करें।</p>`;
+      document.querySelectorAll<HTMLButtonElement>("[data-revoke]").forEach((b) => b.addEventListener("click", async () => {
+        if (!confirm("यह फ़ोन हटाएँ? उससे अब फ़ोटो नहीं आएँगी।")) return;
+        await api(`/api/devices/${b.dataset.revoke}/revoke`, { method: "POST" }); toast("✓ हटाया"); loadDevices();
+      }));
+    }
+
+    async function loadPeople(meId: number) {
+      const us = await api<any[]>("/api/users");
+      $("people").innerHTML = us.map((u) => `
+        <div class="flex items-center gap-3 py-3 ${u.active ? "" : "opacity-50"}">
+          <span class="chip bg-ink/5">${ROLE[u.role]}</span>
+          <div class="flex-1"><div class="font-semibold">${esc(u.name)}</div>
+            <div class="text-sm text-ink-mute">${esc(u.username)}${u.phone ? " · " + esc(u.phone) : ""}${u.active ? "" : " · हटाया गया"}</div></div>
+          ${u.active && u.id !== meId ? `<button data-off="${u.id}" class="btn-quiet !min-h-10 !px-3 text-[15px] text-madder">हटाएँ</button>` : ""}
+        </div>`).join("");
+      document.querySelectorAll<HTMLButtonElement>("[data-off]").forEach((b) => b.addEventListener("click", async () => {
+        if (!confirm("इस व्यक्ति का खाता बंद करें? उनके फ़ोन भी हट जाएँगे।")) return;
+        try { await api(`/api/users/${b.dataset.off}/deactivate`, { method: "POST" }); toast("✓ बंद किया"); loadPeople(meId); }
+        catch (e: any) { toast(e.message, "err"); }
+      }));
+    }
+
+    async function loadOffices() {
+      const os = await api<any[]>("/api/offices");
+      const subs = os.filter((o) => o.kind === "subdivision");
+      $("offices").innerHTML = subs.map((o) => `<div class="rounded-xl bg-parchment px-4 py-3"><b>${esc(o.name_hi ?? o.name)}</b> <span class="text-ink-mute">${esc(o.name)} · ${esc(o.code)}</span></div>`).join("");
+      $("office-select").innerHTML = subs.map((o) => `<option value="${o.id}">${esc(o.name)} (${esc(o.code)})</option>`).join("");
+    }
+
+    getMe().then(async (me) => {
+      await loadDevices();
+      if (me.role === "clerk") return;
+      $("people-card").classList.remove("hidden");
+      $("role-select").innerHTML = (me.role === "admin" ? ["sdo", "clerk"] : ["clerk"])
+        .map((r) => `<option value="${r}">${ROLE[r]}</option>`).join("");
+      await loadPeople(me.id);
+      if (me.role === "admin") {
+        $("offices-card").classList.remove("hidden");
+        $("office-select").classList.remove("hidden");
+        await loadOffices();
+      }
+      $("add-user").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const f = Object.fromEntries(new FormData(e.target as HTMLFormElement)) as Record<string, string>;
+        try {
+          await api("/api/users", { method: "POST", json: { ...f, office_id: f.office_id ? Number(f.office_id) : null, phone: f.phone || null } });
+          (e.target as HTMLFormElement).reset(); toast("✓ जोड़ा गया · Added"); loadPeople(me.id);
+        } catch (x: any) { toast(x.message, "err"); }
+      });
+      $("add-office").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const f = Object.fromEntries(new FormData(e.target as HTMLFormElement)) as Record<string, string>;
+        try {
+          await api("/api/offices", { method: "POST", json: { ...f, name_hi: f.name_hi || null } });
+          (e.target as HTMLFormElement).reset(); toast("✓ कार्यालय जोड़ा"); loadOffices();
+        } catch (x: any) { toast(x.message, "err"); }
+      });
+    }).catch(() => {});
+  </script>
+</Base>

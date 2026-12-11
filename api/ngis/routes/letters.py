@@ -1,0 +1,310 @@
+"""Letters: capture (phone or desktop), the case list, one case, corrections."""
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime, timedelta
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
+from pydantic import BaseModel, Field
+from sqlalchemy import case, func, or_, select
+from sqlalchemy.orm import Session
+
+from .. import models as m
+from ..config import settings
+from ..deps import Principal, audit, current_device, current_principal, emit, ensure_visible, get_db
+from ..letters import apply_text, enqueue
+from ..sorting import CATEGORIES, category_info, due_date
+from ..storage import BadImage, normalise_image, storage
+
+router = APIRouter(prefix="/api", tags=["letters"])
+
+DUE_SOON_DAYS = 3
+
+
+def _parse_uuid(value: str | None) -> str:
+    try:
+        return str(uuid.UUID(value)) if value else str(uuid.uuid4())
+    except ValueError:
+        raise HTTPException(422, "Bad client id")
+
+
+def _parse_ts(value: str | None) -> datetime:
+    """Phone's capture time → naive UTC. Falls back to 'now' if missing/bad."""
+    if not value:
+        return m.utcnow()
+    try:
+        ts = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return m.utcnow()
+    if ts.tzinfo is not None:
+        ts = (ts - ts.utcoffset()).replace(tzinfo=None)
+    # A phone with a wrong clock must not create letters "from the future".
+    return min(ts, m.utcnow())
+
+
+async def _store_photo(db: Session, *, unit_id: int, file: UploadFile, client_uuid: str | None,
+                       captured_at: str | None, source: str, device_id: int | None,
+                       user_id: int | None) -> tuple[m.Letter, bool]:
+    cid = _parse_uuid(client_uuid)
+    existing = db.scalar(select(m.Letter).where(m.Letter.unit_id == unit_id,
+                                                m.Letter.client_uuid == cid))
+    if existing:  # offline re-send of a photo we already have
+        return existing, False
+    raw = await file.read(settings.max_upload_mb * 1024 * 1024 + 1)
+    if len(raw) > settings.max_upload_mb * 1024 * 1024:
+        raise HTTPException(413, f"Photo is larger than {settings.max_upload_mb} MB")
+    try:
+        jpeg = normalise_image(raw)
+    except BadImage:
+        raise HTTPException(422, "That file is not a photo")
+    letter = m.Letter(unit_id=unit_id, client_uuid=cid, source=source, state="queued",
+                      image_key=storage.put(unit_id, jpeg), captured_at=_parse_ts(captured_at),
+                      device_id=device_id, created_by=user_id)
+    db.add(letter)
+    db.flush()
+    enqueue(db, "read_letter", letter.id)
+    emit(db, unit_id, "letter.created", letter.id)
+    audit(db, "letter.captured", unit_id=unit_id, user_id=user_id, device_id=device_id,
+          target=str(letter.id), detail={"source": source})
+    return letter, True
+
+
+def letter_out(l: m.Letter, full: bool = False) -> dict:
+    today = date.today()
+    d = {
+        "id": l.id, "case_no": l.case_no, "state": l.state, "source": l.source,
+        "status": l.status, "priority": l.priority, "category": l.category,
+        "icon": category_info(l.category)["icon"] if l.category else "📄",
+        "department": l.department, "block": l.block, "village": l.village,
+        "complainant_name": l.complainant_name, "summary_en": l.summary_en,
+        "needs_review": l.needs_review, "received_at": l.received_at,
+        "due_on": l.due_on, "office_id": l.unit_id,
+        "days_left": (l.due_on - today).days if l.due_on and l.status != "Resolved" else None,
+        "has_image": bool(l.image_key), "erased": l.erased_at is not None,
+        "error": l.error,
+    }
+    if full:
+        d.update({
+            "transcription": l.transcription, "complainant_phone": l.complainant_phone,
+            "letter_date": l.letter_date, "ocr_confidence": l.ocr_confidence,
+            "sort_confidence": l.sort_confidence, "resolved_at": l.resolved_at,
+            "captured_at": l.captured_at,
+            "category_info": category_info(l.category) if l.category else None,
+        })
+    return d
+
+
+# ---------------------------------------------------------------- capture
+@router.post("/capture", status_code=201)
+async def capture_from_phone(file: UploadFile = File(...), client_uuid: str | None = Form(None),
+                             captured_at: str | None = Form(None),
+                             dev: m.Device = Depends(current_device), db: Session = Depends(get_db)):
+    letter, created = await _store_photo(db, unit_id=dev.unit_id, file=file, client_uuid=client_uuid,
+                                         captured_at=captured_at, source="phone",
+                                         device_id=dev.id, user_id=None)
+    return {"id": letter.id, "created": created}
+
+
+@router.post("/letters/upload", status_code=201)
+async def upload_from_desktop(file: UploadFile = File(...), client_uuid: str | None = Form(None),
+                              office_id: int | None = Form(None),
+                              p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+    unit_id = office_id or p.user.unit_id
+    ensure_visible(p, unit_id)
+    letter, created = await _store_photo(db, unit_id=unit_id, file=file, client_uuid=client_uuid,
+                                         captured_at=None, source="desktop", device_id=None,
+                                         user_id=p.user.id)
+    return {"id": letter.id, "created": created}
+
+
+class TypedIn(BaseModel):
+    text: str = Field(min_length=10, max_length=20000)
+    office_id: int | None = None
+
+
+@router.post("/letters/typed", status_code=201)
+def typed_letter(body: TypedIn, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+    unit_id = body.office_id or p.user.unit_id
+    ensure_visible(p, unit_id)
+    letter = m.Letter(unit_id=unit_id, source="typed", created_by=p.user.id)
+    db.add(letter)
+    db.flush()
+    apply_text(db, letter, body.text.strip())
+    emit(db, unit_id, "letter.created", letter.id)
+    audit(db, "letter.typed", unit_id=unit_id, user_id=p.user.id, target=letter.case_no)
+    return letter_out(letter, full=True)
+
+
+# ---------------------------------------------------------------- reading
+def _scoped(p: Principal):
+    return select(m.Letter).where(m.Letter.unit_id.in_(p.unit_ids))
+
+
+@router.get("/summary")
+def summary(p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+    today = date.today()
+    base = select(func.count()).select_from(m.Letter).where(m.Letter.unit_id.in_(p.unit_ids))
+    open_ = base.where(m.Letter.status != "Resolved", m.Letter.state == "ready")
+    start_of_day = datetime.combine(today, datetime.min.time())
+    return {
+        "today_new": db.scalar(base.where(m.Letter.received_at >= start_of_day)),
+        "due_soon": db.scalar(open_.where(m.Letter.due_on >= today,
+                                          m.Letter.due_on <= today + timedelta(days=DUE_SOON_DAYS))),
+        "overdue": db.scalar(open_.where(m.Letter.due_on < today)),
+        "open": db.scalar(open_),
+        "needs_you": db.scalar(base.where(or_(
+            m.Letter.state.in_(("needs_text", "failed")),
+            (m.Letter.needs_review.is_(True)) & (m.Letter.state == "ready") & (m.Letter.status != "Resolved")))),
+        "reading": db.scalar(base.where(m.Letter.state.in_(("queued", "reading")))),
+        "resolved_30d": db.scalar(base.where(m.Letter.status == "Resolved",
+                                             m.Letter.resolved_at >= m.utcnow() - timedelta(days=30))),
+    }
+
+
+@router.get("/letters")
+def list_letters(view: str = Query("today", pattern="^(today|open|overdue|needs_you|recent|resolved|all)$"),
+                 q: str | None = Query(None, max_length=100),
+                 category: str | None = None,
+                 limit: int = Query(50, ge=1, le=200), before_id: int | None = None,
+                 p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+    today = date.today()
+    stmt = _scoped(p)
+    open_ready = (m.Letter.status != "Resolved") & (m.Letter.state == "ready")
+    if view == "today":  # the work list: overdue + due soon, most urgent first
+        stmt = stmt.where(open_ready, m.Letter.due_on <= today + timedelta(days=DUE_SOON_DAYS))
+    elif view == "open":
+        stmt = stmt.where(open_ready)
+    elif view == "overdue":
+        stmt = stmt.where(open_ready, m.Letter.due_on < today)
+    elif view == "needs_you":
+        stmt = stmt.where(or_(m.Letter.state.in_(("needs_text", "failed")),
+                              (m.Letter.needs_review.is_(True)) & open_ready))
+    elif view == "resolved":
+        stmt = stmt.where(m.Letter.status == "Resolved")
+    if category:
+        stmt = stmt.where(m.Letter.category == category)
+    if q:
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(or_(m.Letter.case_no.ilike(like), m.Letter.transcription.ilike(like),
+                              m.Letter.complainant_name.ilike(like), m.Letter.village.ilike(like),
+                              m.Letter.block.ilike(like), m.Letter.summary_en.ilike(like)))
+    if before_id:
+        stmt = stmt.where(m.Letter.id < before_id)
+    if view in ("today", "open", "overdue"):
+        high_first = case((m.Letter.priority == "High", 0), else_=1)
+        stmt = stmt.order_by(m.Letter.due_on.asc(), high_first, m.Letter.id.desc())
+    else:
+        stmt = stmt.order_by(m.Letter.id.desc())
+    rows = db.scalars(stmt.limit(limit)).all()
+    return [letter_out(r) for r in rows]
+
+
+def _get_visible(db: Session, p: Principal, letter_id: int) -> m.Letter:
+    letter = db.get(m.Letter, letter_id)
+    if not letter:
+        raise HTTPException(404, "Not found")
+    ensure_visible(p, letter.unit_id)
+    return letter
+
+
+@router.get("/letters/{letter_id}")
+def get_letter(letter_id: int, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+    letter = _get_visible(db, p, letter_id)
+    history = db.scalars(select(m.Correction).where(m.Correction.letter_id == letter.id)
+                         .order_by(m.Correction.at.desc()).limit(50)).all()
+    out = letter_out(letter, full=True)
+    out["history"] = [{"field": c.field, "old": c.old_value, "new": c.new_value, "at": c.at}
+                      for c in history]
+    return out
+
+
+@router.get("/letters/{letter_id}/image")
+def letter_image(letter_id: int, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+    letter = _get_visible(db, p, letter_id)
+    if not letter.image_key:
+        raise HTTPException(404, "No photo")
+    audit(db, "letter.photo_viewed", unit_id=letter.unit_id, user_id=p.user.id, target=str(letter.id))
+    return Response(storage.get(letter.image_key), media_type="image/jpeg",
+                    headers={"Cache-Control": "private, max-age=3600"})
+
+
+class LetterPatch(BaseModel):
+    transcription: str | None = Field(None, min_length=10, max_length=20000)
+    category: str | None = None
+    priority: str | None = None
+    status: str | None = None
+    block: str | None = None
+    village: str | None = None
+    complainant_name: str | None = None
+    complainant_phone: str | None = None
+
+
+@router.patch("/letters/{letter_id}")
+def update_letter(letter_id: int, body: LetterPatch, p: Principal = Depends(current_principal),
+                  db: Session = Depends(get_db)):
+    letter = _get_visible(db, p, letter_id)
+    if letter.erased_at:
+        raise HTTPException(409, "This case's personal data was erased under the retention policy")
+    changes = body.model_dump(exclude_unset=True)
+
+    def record(field: str, old, new):
+        if str(old or "") != str(new or ""):
+            db.add(m.Correction(unit_id=letter.unit_id, letter_id=letter.id, user_id=p.user.id,
+                                field=field, old_value=None if old is None else str(old),
+                                new_value=None if new is None else str(new)))
+
+    if "transcription" in changes:
+        record("transcription", letter.transcription, changes["transcription"])
+        if letter.state != "ready":
+            # Clerk typed the letter for a photo we couldn't read: sort it now.
+            apply_text(db, letter, changes.pop("transcription"))
+        else:
+            letter.transcription = changes.pop("transcription")
+    if "category" in changes:
+        cat = changes.pop("category")
+        if cat not in CATEGORIES:
+            raise HTTPException(422, "Unknown category")
+        record("category", letter.category, cat)
+        letter.category = cat
+        letter.department = category_info(cat)["department"]
+        letter.needs_review = False
+        letter.due_on = due_date(letter.received_at.date(), cat, letter.priority)
+    if "priority" in changes:
+        pr = changes.pop("priority")
+        if pr not in m.PRIORITIES:
+            raise HTTPException(422, "Unknown priority")
+        record("priority", letter.priority, pr)
+        letter.priority = pr
+        letter.due_on = due_date(letter.received_at.date(), letter.category, pr)
+    if "status" in changes:
+        st = changes.pop("status")
+        if st not in m.CASE_STATUSES:
+            raise HTTPException(422, "Unknown status")
+        if letter.state != "ready":
+            raise HTTPException(409, "Finish reading the letter first")
+        record("status", letter.status, st)
+        letter.status = st
+        letter.resolved_at = m.utcnow() if st == "Resolved" else None
+    for field, value in changes.items():
+        record(field, getattr(letter, field), value)
+        setattr(letter, field, value or None)
+    emit(db, letter.unit_id, "letter.updated", letter.id)
+    audit(db, "letter.updated", unit_id=letter.unit_id, user_id=p.user.id, target=letter.case_no,
+          detail={"fields": sorted(body.model_fields_set)})
+    return letter_out(letter, full=True)
+
+
+@router.post("/letters/{letter_id}/confirm")
+def confirm_sorting(letter_id: int, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+    """'Yes, the AI got it right' — clears the review flag; also a training signal."""
+    letter = _get_visible(db, p, letter_id)
+    letter.needs_review = False
+    db.add(m.Correction(unit_id=letter.unit_id, letter_id=letter.id, user_id=p.user.id,
+                        field="confirmed", old_value=letter.category, new_value=letter.category))
+    emit(db, letter.unit_id, "letter.updated", letter.id)
+    return letter_out(letter, full=True)
+
+
+@router.get("/categories")
+def categories(_: Principal = Depends(current_principal)):
+    return [category_info(c) for c in CATEGORIES]

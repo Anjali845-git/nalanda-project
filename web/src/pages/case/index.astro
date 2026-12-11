@@ -1,0 +1,176 @@
+---
+import Base from "../../layouts/Base.astro";
+---
+<Base title="मामला">
+  <a href="/" class="text-[15px] font-semibold text-ink-mute hover:text-ink">← वापस · Back</a>
+  <div id="root" class="mt-4"><div class="p-10 text-center"><span class="spinner"></span></div></div>
+
+  <script>
+    import { api, catEn, catHi, deadlineChip, esc, fmtDate, toast, type Letter } from "../../lib/api";
+
+    const id = Number(new URLSearchParams(location.search).get("id"));
+    const root = document.getElementById("root")!;
+    let cats: { category: string; icon: string; sla_days: number }[] = [];
+    let L: Letter;
+
+    const STEPS: [Letter["status"], string, string][] = [
+      ["Open", "खुला", "Open"], ["In Progress", "काम जारी", "In progress"], ["Resolved", "निपटाया", "Resolved"],
+    ];
+
+    function render() {
+      const l = L;
+      const ready = l.state === "ready";
+      const reading = l.state === "queued" || l.state === "reading";
+      const needsText = l.state === "needs_text" || l.state === "failed";
+      const info = l.category_info;
+      root.innerHTML = `
+      <div class="grid gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+        <!-- the letter itself -->
+        <section class="card overflow-hidden">
+          ${l.has_image
+            ? `<a href="/api/letters/${l.id}/image" target="_blank" rel="noopener" title="बड़ा देखें · open full size">
+                 <img src="/api/letters/${l.id}/image" alt="Photo of the letter" class="max-h-[70vh] w-full bg-paper-2 object-contain" /></a>`
+            : `<div class="grid h-40 place-items-center bg-paper-2 text-ink-mute">${l.erased ? "🔒 निजी जानकारी हटाई गई (retention policy)" : "⌨ टाइप किया गया पत्र · typed letter"}</div>`}
+          <div class="p-5">
+            <div class="label mb-2">पत्र का पाठ · Letter text</div>
+            ${needsText ? `<p class="text-ink-mute">→ पाठ दाईं ओर टाइप करें · type it on the right</p>`
+            : reading ? `<p class="flex items-center gap-2 text-indigo"><span class="spinner"></span> AI पत्र पढ़ रहा है… यह पेज अपने आप बदल जाएगा।</p>`
+            : `<p class="whitespace-pre-wrap leading-relaxed">${esc(l.transcription ?? "—")}</p>`}
+            ${l.summary_en ? `<p class="mt-4 border-t border-hair pt-3 text-ink-dim"><span class="label">In short · </span>${esc(l.summary_en)}</p>` : ""}
+          </div>
+        </section>
+
+        <!-- what to do about it -->
+        <section class="space-y-5">
+          ${needsText ? `
+          <div class="card border-saffron/60 p-5 sm:p-6">
+            <p class="mb-3 rounded-lg bg-saffron/20 px-3 py-2 font-semibold text-madder">✍ ${esc(l.error ?? "AI इस फ़ोटो को नहीं पढ़ पाया — कृपया पत्र टाइप करें।")}</p>
+            <form id="tx-form" class="space-y-3">
+              <label for="tx" class="block font-semibold">फ़ोटो देखकर पत्र यहाँ टाइप करें · Type the letter</label>
+              <textarea id="tx" rows="8" class="field !min-h-48 py-3" placeholder="जैसे: ग्राम … में हैंडपंप खराब है…"></textarea>
+              <button class="btn-primary w-full">सहेजें और छाँटें · Save & sort</button>
+            </form>
+          </div>` : ""}
+          <div class="card p-5 sm:p-6">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="label">${esc(l.case_no ?? "नया")}</span>
+              ${deadlineChip(l)}
+              ${l.priority === "High" ? `<span class="chip bg-madder/10 text-madder">● ज़रूरी · urgent</span>` : ""}
+            </div>
+            <div class="mt-3 flex items-center gap-4">
+              <span class="grid size-16 place-items-center rounded-2xl bg-parchment text-4xl" aria-hidden="true">${l.icon}</span>
+              <div>
+                <div class="text-3xl font-bold">${ready ? esc(catHi(l.category)) : "—"}</div>
+                <div class="text-ink-mute">${ready ? esc(catEn(l.category)) + " · " + esc(l.department ?? "") : ""}</div>
+              </div>
+            </div>
+
+            ${ready && l.needs_review ? `
+              <div class="mt-5 rounded-xl bg-indigo/10 p-4">
+                <p class="font-semibold text-indigo">क्या यह विभाग सही है? · Is this the right department?</p>
+                <div class="mt-3 flex flex-wrap gap-2">
+                  <button id="confirm" class="btn-primary !min-h-11">✓ हाँ, सही है</button>
+                  <button data-open-cats class="btn-quiet !min-h-11">✎ बदलें</button>
+                </div>
+              </div>` : ready ? `<button data-open-cats class="mt-4 text-[15px] font-semibold text-ink-mute hover:text-terracotta">✎ विभाग बदलें · change</button>` : ""}
+
+            <div id="cats" class="mt-4 hidden grid-cols-2 gap-2 sm:grid-cols-3">
+              ${cats.map((c) => `<button data-cat="${esc(c.category)}" class="btn-quiet !min-h-11 !justify-start !px-3 text-[15px] ${c.category === l.category ? "!border-terracotta !bg-terracotta/10" : ""}">
+                 <span aria-hidden="true">${c.icon}</span> ${esc(catHi(c.category))}</button>`).join("")}
+            </div>
+          </div>
+
+          ${ready ? `
+          <div class="card p-5 sm:p-6">
+            <div class="label mb-3">स्थिति · Status</div>
+            <div class="grid grid-cols-3 gap-2" role="group" aria-label="Case status">
+              ${STEPS.map(([v, hi, en]) => `<button data-status="${v}" aria-pressed="${l.status === v}"
+                 class="btn !flex-col !gap-0 !py-2 ${l.status === v ? "bg-ink text-parchment" : "border border-hair bg-paper hover:bg-paper-2"}">
+                 <span>${hi}</span><span class="text-xs font-normal opacity-70">${en}</span></button>`).join("")}
+            </div>
+            <p class="mt-3 text-[15px] text-ink-mute">समय सीमा · Deadline: <b class="text-ink">${fmtDate(l.due_on)}</b>
+              ${info ? ` · ${info.sla_days} दिन का लक्ष्य` : ""}</p>
+          </div>` : ""}
+
+          <details class="card group p-5 sm:p-6" ${l.state !== "ready" ? "" : ""}>
+            <summary class="flex cursor-pointer list-none items-center justify-between font-semibold">
+              <span>👤 शिकायतकर्ता और जगह · Who & where</span><span class="text-ink-mute group-open:rotate-180">▾</span>
+            </summary>
+            <dl class="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-[15px]">
+              <dt class="text-ink-mute">नाम</dt><dd>${esc(l.complainant_name ?? "—")}</dd>
+              <dt class="text-ink-mute">फ़ोन</dt><dd>${l.complainant_phone ? `<a class="font-semibold text-terracotta" href="tel:${esc(l.complainant_phone)}">📞 ${esc(l.complainant_phone)}</a>` : "—"}</dd>
+              <dt class="text-ink-mute">गाँव</dt><dd>${esc(l.village ?? "—")}</dd>
+              <dt class="text-ink-mute">प्रखंड</dt><dd>${esc(l.block ?? "—")}</dd>
+              <dt class="text-ink-mute">पत्र की तारीख</dt><dd>${esc(l.letter_date ?? "—")}</dd>
+              <dt class="text-ink-mute">मिला</dt><dd>${fmtDate(l.received_at)} · ${l.source === "phone" ? "📱 फ़ोन" : l.source === "typed" ? "⌨ टाइप" : "🖥 कंप्यूटर"}</dd>
+            </dl>
+          </details>
+
+          ${info ? `
+          <details class="card group p-5 sm:p-6">
+            <summary class="flex cursor-pointer list-none items-center justify-between font-semibold">
+              <span>🏛 योजना और ज़िम्मेदारी · Schemes & who handles it</span><span class="text-ink-mute group-open:rotate-180">▾</span>
+            </summary>
+            <div class="mt-4 space-y-3 text-[15px]">
+              <p><span class="label">Escalation · </span>${esc(info.jurisdiction).replaceAll("➔", "→")}</p>
+              <ul class="space-y-1">${[...info.central_schemes.map((s) => `🇮🇳 ${esc(s)}`), ...info.bihar_schemes.map((s) => `🟠 ${esc(s)}`)].map((s) => `<li>${s}</li>`).join("")}</ul>
+            </div>
+          </details>` : ""}
+
+          ${l.history?.length ? `
+          <details class="card group p-5 sm:p-6">
+            <summary class="flex cursor-pointer list-none items-center justify-between font-semibold">
+              <span>🕘 बदलाव का इतिहास · History (${l.history.length})</span><span class="text-ink-mute group-open:rotate-180">▾</span>
+            </summary>
+            <ul class="mt-3 space-y-1.5 text-[15px] text-ink-dim">
+              ${l.history.map((h) => `<li>${fmtDate(h.at)} · <b>${esc(h.field)}</b>${h.field === "transcription" ? "" : `: ${esc(h.old ?? "—")} → ${esc(h.new ?? "—")}`}</li>`).join("")}
+            </ul>
+          </details>` : ""}
+        </section>
+      </div>`;
+      wire();
+    }
+
+    async function patch(body: Record<string, unknown>, msg: string) {
+      try {
+        L = await api<Letter>(`/api/letters/${id}`, { method: "PATCH", json: body });
+        await load(); toast(msg);
+      } catch (e: any) { toast(e.message, "err"); }
+    }
+
+    function wire() {
+      root.querySelectorAll("[data-open-cats]").forEach((b) => b.addEventListener("click", () => {
+        const c = document.getElementById("cats")!; c.classList.toggle("hidden"); c.classList.toggle("grid");
+      }));
+      root.querySelectorAll<HTMLButtonElement>("[data-cat]").forEach((b) => b.addEventListener("click", () =>
+        patch({ category: b.dataset.cat }, "✓ विभाग बदला — धन्यवाद, सिस्टम इससे सीखेगा")));
+      root.querySelectorAll<HTMLButtonElement>("[data-status]").forEach((b) => b.addEventListener("click", () =>
+        b.dataset.status !== L.status && patch({ status: b.dataset.status }, "✓ स्थिति बदली · Status updated")));
+      document.getElementById("confirm")?.addEventListener("click", async () => {
+        await api(`/api/letters/${id}/confirm`, { method: "POST" }); await load(); toast("✓ धन्यवाद!");
+      });
+      document.getElementById("tx-form")?.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const v = (document.getElementById("tx") as HTMLTextAreaElement).value.trim();
+        if (v.length < 10) return toast("कम से कम 10 अक्षर · at least 10 characters", "err");
+        patch({ transcription: v }, "✓ सहेजा और छाँटा · Saved & sorted");
+      });
+    }
+
+    async function load() {
+      L = await api<Letter>(`/api/letters/${id}`);
+      render();
+    }
+
+    Promise.all([api("/api/categories").then((c) => (cats = c)), load()])
+      .then(render)
+      .catch((e) => (root.innerHTML = `<p class="card p-8 text-center">${e.status === 404 ? "यह मामला नहीं मिला · Case not found" : esc(e.message)}</p>`));
+
+    // While the AI is reading, update this page live.
+    const es = new EventSource("/api/events");
+    es.addEventListener("letter.updated", (e) => {
+      const typing = (document.getElementById("tx") as HTMLTextAreaElement | null)?.value;
+      if (JSON.parse((e as MessageEvent).data).letter_id === id && !typing) load().catch(() => {});
+    });
+  </script>
+</Base>

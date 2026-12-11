@@ -1,0 +1,63 @@
+---
+import "../styles/global.css";
+interface Props { title: string; app?: boolean }
+const { title, app = true } = Astro.props;
+---
+<!doctype html>
+<html lang="hi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#F4E7C8" />
+    <title>{title} · NGIS</title>
+    <link rel="icon" href="/c/icon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Mukta:wght@400;500;600;700&display=swap" />
+  </head>
+  <body>
+    {app && (
+      <header class="sticky top-0 z-30 border-b border-hair bg-parchment/90 backdrop-blur">
+        <div class="mx-auto flex h-16 max-w-6xl items-center gap-4 px-4 sm:px-6">
+          <a href="/" class="flex items-baseline gap-2" aria-label="Home">
+            <span class="font-serif text-2xl leading-none text-ink">नालंदा</span>
+            <span class="text-sm font-bold tracking-[.18em] text-terracotta">NGIS</span>
+          </a>
+          <span id="office-name" class="hidden truncate text-ink-mute sm:inline"></span>
+          <div class="ml-auto flex items-center gap-2">
+            <a href="/cases/" class="btn-quiet hidden !min-h-10 !px-3 text-[15px] sm:inline-flex">🔍 खोजें</a>
+            <details class="relative" id="user-menu">
+              <summary class="btn-quiet !min-h-10 cursor-pointer list-none !px-3 text-[15px]">
+                <span aria-hidden="true">👤</span><span id="user-name">…</span><span aria-hidden="true" class="text-ink-mute">▾</span>
+              </summary>
+              <nav class="card absolute right-0 mt-2 w-56 overflow-hidden p-1 text-[15px]">
+                <a class="block rounded-lg px-3 py-2.5 hover:bg-paper-2" href="/cases/">📚 सभी मामले · All cases</a>
+                <a class="block rounded-lg px-3 py-2.5 hover:bg-paper-2" href="/team/">👥 टीम और फ़ोन · Team</a>
+                <button id="logout" class="block w-full rounded-lg px-3 py-2.5 text-left text-madder hover:bg-paper-2">↩ लॉग आउट · Log out</button>
+              </nav>
+            </details>
+          </div>
+        </div>
+        <div class="rule"></div>
+      </header>
+    )}
+    <main class="mx-auto max-w-6xl px-4 pb-24 pt-6 sm:px-6 sm:pt-8">
+      <slot />
+    </main>
+    {app && (
+      <script>
+        import { api, getMe } from "../lib/api";
+        getMe().then((me) => {
+          document.getElementById("user-name")!.textContent = me.name;
+          const o = me.office;
+          document.getElementById("office-name")!.textContent =
+            `· ${o.name_hi ? o.name_hi + " · " : ""}${o.name} ${o.kind === "subdivision" ? "अनुमंडल" : ""}`;
+        }).catch(() => {});
+        document.getElementById("logout")?.addEventListener("click", async () => {
+          await api("/api/auth/logout", { method: "POST" }).catch(() => {});
+          location.href = "/login/";
+        });
+      </script>
+    )}
+  </body>
+</html>

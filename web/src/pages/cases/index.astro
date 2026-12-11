@@ -1,0 +1,74 @@
+---
+import Base from "../../layouts/Base.astro";
+const TABS = [
+  ["today", "आज", "Today"], ["open", "सभी खुले", "Open"], ["overdue", "देर से", "Late"],
+  ["needs_you", "जाँच चाहिए", "Check"], ["resolved", "निपटाए", "Resolved"], ["all", "सब", "All"],
+];
+---
+<Base title="सभी मामले">
+  <h1 class="font-serif text-4xl">सभी मामले <span class="text-ink-mute">· All cases</span></h1>
+
+  <form id="search" class="mt-5" role="search">
+    <label for="q" class="sr-only">Search</label>
+    <input id="q" type="search" class="field text-lg" placeholder="🔍 नाम, गाँव, केस नंबर से खोजें…" />
+  </form>
+
+  <nav class="mt-4 flex gap-2 overflow-x-auto pb-1" aria-label="Views">
+    {TABS.map(([v, hi, en]) => (
+      <button data-view={v} class="btn-quiet !min-h-10 shrink-0 !px-4 text-[15px] aria-pressed:!bg-ink aria-pressed:!text-parchment">
+        {hi} <span class="font-normal opacity-60">{en}</span>
+      </button>
+    ))}
+  </nav>
+
+  <section class="card mt-4 p-2 sm:p-3">
+    <div id="list" aria-live="polite"><div class="p-6 text-center"><span class="spinner"></span></div></div>
+    <div class="p-3 text-center"><button id="more" class="btn-quiet hidden">और दिखाएँ · Show more</button></div>
+  </section>
+
+  <script>
+    import { api, toast, type Letter } from "../../lib/api";
+    import { emptyState, letterRow } from "../../lib/render";
+
+    const params = new URLSearchParams(location.search);
+    let view = params.get("view") ?? "open";
+    let q = params.get("q") ?? "";
+    let lastId: number | undefined;
+    const list = document.getElementById("list")!;
+    const more = document.getElementById("more")!;
+    const qInput = document.getElementById("q") as HTMLInputElement;
+    qInput.value = q;
+
+    function mark() {
+      document.querySelectorAll<HTMLButtonElement>("[data-view]").forEach((b) =>
+        b.setAttribute("aria-pressed", String(b.dataset.view === view)));
+    }
+
+    async function load(append = false) {
+      const u = new URLSearchParams({ view: q ? "all" : view, limit: "40" });
+      if (q) u.set("q", q);
+      if (append && lastId) u.set("before_id", String(lastId));
+      try {
+        const rows = await api<Letter[]>(`/api/letters?${u}`);
+        const html = rows.map((l) => letterRow(l)).join("");
+        list.innerHTML = append ? list.innerHTML + html
+          : html || emptyState("🍃", "कुछ नहीं मिला", q ? "No case matches that search" : "Nothing here right now");
+        lastId = rows.at(-1)?.id;
+        more.classList.toggle("hidden", rows.length < 40 || ["today", "open", "overdue"].includes(view));
+      } catch (e: any) { toast(e.message, "err"); }
+    }
+
+    document.querySelectorAll<HTMLButtonElement>("[data-view]").forEach((b) => b.addEventListener("click", () => {
+      view = b.dataset.view!; q = ""; qInput.value = ""; mark();
+      history.replaceState(null, "", `?view=${view}`); load();
+    }));
+    let t: number | undefined;
+    qInput.addEventListener("input", () => {
+      clearTimeout(t);
+      t = window.setTimeout(() => { q = qInput.value.trim(); mark(); load(); }, 300);
+    });
+    document.getElementById("search")!.addEventListener("submit", (e) => e.preventDefault());
+    more.addEventListener("click", () => load(true));
+    mark(); load();
+  </script>
+</Base>

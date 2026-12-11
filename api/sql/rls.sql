@@ -1,0 +1,43 @@
+-- Row-level security for Postgres (Supabase). Apply once after the tables exist:
+--   psql "$NGIS_DATABASE_URL" -f api/sql/rls.sql
+--
+-- The API sets, per transaction:
+--   ngis.unit_ids = '4,5'   → the offices this request may touch
+--   ngis.worker   = 'on'    → background worker (serves every office)
+-- Rows outside the list are invisible and unwritable, even if application code
+-- forgets a filter. This is a second wall behind the API's own checks.
+--
+-- IMPORTANT: connect the app as a normal role (NOT `postgres`/superuser —
+-- superusers bypass RLS). FORCE makes the policies apply to the table owner too.
+
+CREATE OR REPLACE FUNCTION ngis_visible(unit integer) RETURNS boolean
+LANGUAGE sql STABLE AS $$
+  SELECT coalesce(current_setting('ngis.worker', true), '') = 'on'
+      OR unit = ANY (string_to_array(nullif(current_setting('ngis.unit_ids', true), ''), ',')::int[])
+$$;
+
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['letters', 'corrections', 'devices', 'events', 'pairings'] LOOP
+    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
+    EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);
+    EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON %I', t);
+    EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (ngis_visible(unit_id)) '
+                   'WITH CHECK (ngis_visible(unit_id))', t);
+  END LOOP;
+END $$;
+
+-- Device-token and pairing lookups happen before we know the office, so the
+-- lookup itself must see the row. Hashes are unguessable; allow SELECT by hash.
+DROP POLICY IF EXISTS lookup_by_hash ON devices;
+CREATE POLICY lookup_by_hash ON devices FOR SELECT USING (true);
+DROP POLICY IF EXISTS lookup_by_hash ON pairings;
+CREATE POLICY lookup_by_hash ON pairings FOR SELECT USING (true);
+
+-- jobs: only the worker touches them; the API inserts when a photo arrives.
+ALTER TABLE jobs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE jobs FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS worker_only ON jobs;
+CREATE POLICY worker_only ON jobs USING (coalesce(current_setting('ngis.worker', true), '') = 'on')
+  WITH CHECK (true);

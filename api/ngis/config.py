@@ -1,0 +1,61 @@
+"""Runtime settings, read once from the environment.
+
+Every value has a safe local default so `uvicorn ngis.main:app` works with
+zero setup (SQLite + local media folder). Production sets the env vars.
+"""
+from __future__ import annotations
+
+import os
+import secrets
+from dataclasses import dataclass, field
+from pathlib import Path
+
+API_DIR = Path(__file__).resolve().parent.parent
+REPO_DIR = API_DIR.parent
+
+
+def _bool(name: str, default: bool) -> bool:
+    v = os.environ.get(name)
+    return default if v is None else v.strip().lower() in ("1", "true", "yes", "on")
+
+
+def _jwt_secret() -> str:
+    """A fixed secret from the env in prod; locally a random one persisted to
+    a gitignored file so logins survive restarts."""
+    env = os.environ.get("NGIS_JWT_SECRET")
+    if env:
+        return env
+    path = API_DIR / "data" / ".jwt-secret"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        path.write_text(secrets.token_urlsafe(48))
+        path.chmod(0o600)
+    return path.read_text().strip()
+
+
+@dataclass(frozen=True)
+class Settings:
+    database_url: str = field(default_factory=lambda: os.environ.get(
+        "NGIS_DATABASE_URL", f"sqlite:///{API_DIR / 'data' / 'ngis_api.db'}"))
+    media_dir: Path = field(default_factory=lambda: Path(os.environ.get(
+        "NGIS_MEDIA_DIR", str(API_DIR / "data" / "media"))))
+    jwt_secret: str = field(default_factory=_jwt_secret)
+    session_hours: int = int(os.environ.get("NGIS_SESSION_HOURS", "12"))
+    pairing_minutes: int = int(os.environ.get("NGIS_PAIRING_MINUTES", "15"))
+    gemini_api_key: str = os.environ.get("GEMINI_API_KEY", "")
+    gemini_model: str = os.environ.get("NGIS_GEMINI_MODEL", "gemini-2.5-flash")
+    # Run the OCR worker inside the API process (handy locally). In prod run
+    # `python -m ngis.worker` as its own process(es) and set this to 0.
+    inline_worker: bool = _bool("NGIS_INLINE_WORKER", True)
+    # Cookies must be Secure behind HTTPS; local http dev needs it off.
+    secure_cookies: bool = _bool("NGIS_SECURE_COOKIES", False)
+    max_upload_mb: int = int(os.environ.get("NGIS_MAX_UPLOAD_MB", "8"))
+    # Days after a case is resolved before personal data is erased (DPDP:
+    # keep no longer than the purpose needs). Category/date stats are kept.
+    retention_days: int = int(os.environ.get("NGIS_RETENTION_DAYS", "365"))
+    # Built website (web/dist) served by the API in production.
+    web_dist: Path = field(default_factory=lambda: Path(os.environ.get(
+        "NGIS_WEB_DIST", str(REPO_DIR / "web" / "dist"))))
+
+
+settings = Settings()

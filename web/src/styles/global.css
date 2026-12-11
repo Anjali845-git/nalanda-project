@@ -1,0 +1,77 @@
+@import "tailwindcss";
+
+/* Heritage tokens from DESIGN.md ("Manuscript Console"). */
+@theme {
+  --color-parchment: #F4E7C8;
+  --color-parchment-2: #EAD7AE;
+  --color-paper: #F9F0DC;
+  --color-paper-2: #EFE2C2;
+  --color-ink: #33210F;
+  --color-ink-dim: rgb(51 33 15 / .78);
+  --color-ink-mute: rgb(51 33 15 / .58);
+  --color-hair: rgb(51 33 15 / .16);
+  --color-terracotta: #C3532D;
+  --color-madder: #93312B;
+  --color-indigo: #2C4B8F;
+  --color-saffron: #E9A21B;   /* decorative only — never text on parchment */
+  --color-leaf: #4F7C3A;
+
+  --font-sans: "Mukta", "Noto Sans Devanagari", system-ui, sans-serif;
+  --font-serif: "Instrument Serif", Georgia, serif;
+
+  --ease-out: cubic-bezier(.16, 1, .3, 1);
+  --animate-rise: rise .5s var(--ease-out) both;
+  --animate-arrive: arrive .7s var(--ease-out) both;
+
+  @keyframes rise { from { opacity: 0; transform: translateY(8px) } to { opacity: 1; transform: none } }
+  @keyframes arrive {
+    0% { opacity: 0; transform: translateY(-6px); background-color: rgb(233 162 27 / .35) }
+    100% { opacity: 1; transform: none }
+  }
+}
+
+@layer base {
+  html { background: var(--color-parchment); color: var(--color-ink); }
+  body {
+    font-family: var(--font-sans);
+    font-size: 17px;               /* larger base: readable for every age */
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    min-height: 100dvh;
+    background-image: radial-gradient(ellipse at top, #F9F0DC 0%, transparent 60%);
+  }
+  :focus-visible { outline: 3px solid var(--color-terracotta); outline-offset: 2px; border-radius: 6px; }
+  button, a, [role="button"] { -webkit-tap-highlight-color: transparent; }
+  ::selection { background: rgb(195 83 45 / .25); }
+}
+
+@utility card {
+  @apply rounded-2xl border border-hair bg-paper shadow-[0_1px_0_rgb(51_33_15/.06),0_8px_24px_-12px_rgb(51_33_15/.18)];
+}
+@utility btn {
+  @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-5 font-semibold
+         transition-[transform,background-color,box-shadow] duration-150 active:scale-[.98]
+         disabled:cursor-not-allowed disabled:opacity-50;
+}
+@utility btn-primary { @apply btn bg-terracotta text-[#FFF8EA] shadow-sm hover:bg-madder; }
+@utility btn-quiet { @apply btn border border-hair bg-paper text-ink hover:bg-paper-2; }
+@utility chip { @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-sm font-semibold; }
+@utility label { @apply text-xs font-bold tracking-[.14em] text-ink-mute uppercase; }
+@utility field {
+  @apply min-h-12 w-full rounded-xl border border-hair bg-[#FFFBF1] px-4 text-ink
+         placeholder:text-ink-mute focus:border-terracotta focus:outline-none;
+}
+/* Heritage double rule — the splash's frame carried into the app */
+@utility rule {
+  height: 5px; border-top: 1px solid var(--color-ink); border-bottom: 1px solid var(--color-terracotta); opacity: .5;
+}
+@utility spinner {
+  width: 1em; height: 1em; border-radius: 9999px; display: inline-block;
+  border: 2px solid rgb(195 83 45 / .25); border-top-color: var(--color-terracotta);
+  animation: spin .8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg) } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}

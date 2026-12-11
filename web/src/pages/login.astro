@@ -1,0 +1,46 @@
+---
+import Base from "../layouts/Base.astro";
+---
+<Base title="लॉग इन" app={false}>
+  <div class="mx-auto mt-[8vh] max-w-md animate-rise">
+    <div class="mb-8 text-center">
+      <div class="font-serif text-6xl leading-none text-ink">नालंदा</div>
+      <div class="mt-2 text-sm font-bold tracking-[.3em] text-terracotta">NGIS · शिकायत सहायक</div>
+      <div class="rule mx-auto mt-5 w-24"></div>
+    </div>
+    <form id="f" class="card space-y-5 p-6 sm:p-8">
+      <div>
+        <label for="u" class="mb-1.5 block font-semibold">यूज़रनेम · Username</label>
+        <input id="u" name="username" class="field" autocomplete="username" autocapitalize="none" required />
+      </div>
+      <div>
+        <label for="p" class="mb-1.5 block font-semibold">पासवर्ड · Password</label>
+        <input id="p" name="password" type="password" class="field" autocomplete="current-password" required />
+      </div>
+      <p id="err" class="hidden rounded-lg bg-madder/10 px-3 py-2 font-semibold text-madder" role="alert"></p>
+      <button class="btn-primary w-full text-lg" id="go">प्रवेश करें · Log in</button>
+    </form>
+    <p class="mt-6 text-center text-ink-mute">पासवर्ड भूल गए? अपने SDO या ज़िला एडमिन से कहें।</p>
+  </div>
+  <script>
+    import { api } from "../lib/api";
+    const f = document.getElementById("f") as HTMLFormElement;
+    const err = document.getElementById("err")!;
+    const go = document.getElementById("go") as HTMLButtonElement;
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      go.disabled = true; err.classList.add("hidden");
+      try {
+        await api("/api/auth/login", { method: "POST", json: {
+          username: (f.elements.namedItem("username") as HTMLInputElement).value,
+          password: (f.elements.namedItem("password") as HTMLInputElement).value } });
+        const next = new URLSearchParams(location.search).get("next");
+        location.href = next && next.startsWith("/") && !next.startsWith("//") ? next : "/";
+      } catch (x: any) {
+        err.textContent = x.status === 401 ? "यूज़रनेम या पासवर्ड गलत है · Wrong username or password" : x.message;
+        err.classList.remove("hidden");
+        go.disabled = false;
+      }
+    });
+  </script>
+</Base>

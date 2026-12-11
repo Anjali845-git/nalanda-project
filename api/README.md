@@ -1,0 +1,54 @@
+# NGIS Phase 1 — office website + phone camera
+
+The new NGIS: a website for SDO offices, plus a phone camera page that sends
+letter photos straight to the office computer. Lives beside the Streamlit demo
+(`app.py`), which keeps working unchanged. It reuses `classifier.py`.
+
+```
+api/   FastAPI backend: logins, offices, letters, OCR worker   (Python 3.12)
+web/   Astro + Tailwind 4 website, built to web/dist            (Node 24)
+       web/public/c/  the phone camera page (no framework, ~36 KB, works offline)
+```
+
+## Run it locally
+
+```bash
+cd web && npm install && npm run build && cd ..
+cd api && uv venv --python 3.12 .venv && uv pip install --python .venv -r requirements.txt -r requirements-dev.txt
+.venv/bin/python -m ngis.seed        # pilot offices + users; passwords → api/data/seed-credentials.txt
+.venv/bin/uvicorn ngis.main:app --port 8000
+```
+
+Open http://localhost:8000. To test the phone on the same Wi-Fi, run uvicorn
+with `--host 0.0.0.0` and open the site via the computer's LAN address. Phone
+cameras and offline storage need **HTTPS** everywhere except `localhost`, so a
+real pilot needs a proper domain with a certificate.
+
+For website development with hot reload: run the API as above, then
+`cd web && npm run dev` (it proxies `/api` to port 8000).
+
+Tests: `cd api && .venv/bin/python -m pytest -q`
+
+## How it works
+
+| Piece | What it does |
+|---|---|
+| Offices | `state → division → district → subdivision`. SDO and clerk see their own office; a district admin sees every office below. |
+| Phone linking | Desktop shows a one-time QR (15 min). The phone gets an **upload-only** token: it can send photos, never read cases. |
+| Offline | The phone saves the photo in its own storage first, then uploads. Re-sends are de-duplicated by a per-photo UUID. The camera page opens from cache with no signal. |
+| Reading | Background job queue in the database (`jobs` table, `FOR UPDATE SKIP LOCKED` on Postgres). Gemini returns validated structured output. With no key, or an unreadable photo, the letter waits for the clerk to type it. |
+| Sorting | Local keyword classifier (`classifier.py`), so no letter text is sent out. Low-confidence results are flagged "जाँचें". Every clerk correction is saved in `corrections` for learning and accuracy checks. |
+| Deadlines | Per-category target days in `ngis/sorting.py` (**placeholders: confirm with the pilot office**). |
+| Live updates | Server-Sent Events from an `events` table, so it works with many servers. |
+| Privacy | Photo EXIF/GPS stripped on upload; audit log of every action (no letter text); personal data erased `NGIS_RETENTION_DAYS` after a case is resolved; PII masking helper in `ngis/pii.py`. |
+
+## Production settings (env vars)
+
+| Var | Meaning |
+|---|---|
+| `NGIS_DATABASE_URL` | Postgres URL (Supabase, Mumbai region). Then apply `sql/rls.sql`, and connect as a non-superuser role. |
+| `NGIS_JWT_SECRET` | Long random string |
+| `GEMINI_API_KEY` | Paid-tier key (the free tier may use data for training) |
+| `NGIS_SECURE_COOKIES=1` | Behind HTTPS |
+| `NGIS_INLINE_WORKER=0` | Then run `python -m ngis.worker` as its own process(es) |
+| `NGIS_MEDIA_DIR` | Photo storage folder (swap in object storage for many offices) |

@@ -1,0 +1,17 @@
+{
+  "name": "NGIS कैमरा · Nalanda",
+  "short_name": "📷 NGIS",
+  "description": "पत्र की फ़ोटो लें — सीधे कार्यालय के कंप्यूटर पर",
+  "start_url": "/c/",
+  "scope": "/c/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F4E7C8",
+  "theme_color": "#C3532D",
+  "lang": "hi",
+  "icons": [
+    { "src": "/c/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/c/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/c/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

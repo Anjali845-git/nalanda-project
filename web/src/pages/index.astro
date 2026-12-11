@@ -1,0 +1,229 @@
+---
+import Base from "../layouts/Base.astro";
+---
+<Base title="आज">
+  <!-- Greeting -->
+  <section class="animate-rise">
+    <p id="today" class="label"></p>
+    <h1 class="mt-1 font-serif text-4xl leading-tight sm:text-5xl">नमस्ते<span id="hello-name"></span> 🙏</h1>
+  </section>
+
+  <!-- The two big things. Everything else is one step deeper. -->
+  <section class="mt-6 grid gap-4 sm:grid-cols-2">
+    <button id="open-add" class="card group flex items-center gap-5 p-6 text-left transition-transform hover:-translate-y-0.5 animate-rise [animation-delay:.05s]">
+      <span class="grid size-16 shrink-0 place-items-center rounded-2xl bg-terracotta text-3xl text-[#FFF8EA] shadow-md" aria-hidden="true">📷</span>
+      <span>
+        <span class="block text-2xl font-bold">नया पत्र जोड़ें</span>
+        <span class="text-ink-mute">Add a letter — फ़ोन से फ़ोटो लें</span>
+      </span>
+    </button>
+    <a href="#work" class="card group flex items-center gap-5 p-6 transition-transform hover:-translate-y-0.5 animate-rise [animation-delay:.1s]">
+      <span class="grid size-16 shrink-0 place-items-center rounded-2xl bg-indigo text-3xl text-[#FFF8EA] shadow-md" aria-hidden="true">📋</span>
+      <span class="flex-1">
+        <span class="block text-2xl font-bold">आज के काम <span id="work-count" class="text-terracotta"></span></span>
+        <span id="work-sub" class="text-ink-mute">Today's work</span>
+      </span>
+    </a>
+  </section>
+
+  <!-- Only shown when something needs a person -->
+  <a id="needs-you" href="/cases/?view=needs_you" class="mt-4 hidden items-center gap-3 rounded-xl border border-saffron/60 bg-saffron/15 px-5 py-4 font-semibold animate-rise">
+    <span class="text-2xl" aria-hidden="true">✋</span>
+    <span id="needs-you-text" class="flex-1"></span>
+    <span aria-hidden="true">→</span>
+  </a>
+
+  <!-- Today's work list -->
+  <section id="work" class="card mt-6 scroll-mt-24 p-2 sm:p-3">
+    <div class="flex items-center justify-between px-3 pb-1 pt-2">
+      <h2 class="text-xl font-bold">आज के काम <span class="font-normal text-ink-mute">· due soon & late</span></h2>
+      <a href="/cases/?view=open" class="text-[15px] font-semibold text-terracotta hover:underline">सभी खुले →</a>
+    </div>
+    <div id="work-list" aria-live="polite"><div class="p-6 text-center text-ink-mute"><span class="spinner"></span></div></div>
+  </section>
+
+  <!-- Recent arrivals — new photos slide in live -->
+  <section class="card mt-6 p-2 sm:p-3">
+    <div class="flex items-center justify-between px-3 pb-1 pt-2">
+      <h2 class="text-xl font-bold">हाल के पत्र <span class="font-normal text-ink-mute">· just arrived</span></h2>
+      <span id="live" class="flex items-center gap-1.5 text-sm text-ink-mute" title="Live updates">
+        <span class="size-2 rounded-full bg-ink-mute"></span> <span>…</span>
+      </span>
+    </div>
+    <div id="recent-list" aria-live="polite"></div>
+  </section>
+
+  <!-- One gentle tip at a time: features are discovered, not dumped -->
+  <aside id="tip" class="mt-6 hidden items-start gap-4 rounded-2xl border border-dashed border-terracotta/40 p-5 animate-rise">
+    <span class="text-2xl" aria-hidden="true">💡</span>
+    <div class="flex-1">
+      <div class="label !text-terracotta">क्या आप जानते हैं? · Did you know</div>
+      <p id="tip-text" class="mt-1"></p>
+    </div>
+    <button id="tip-next" class="text-[15px] font-semibold text-ink-mute hover:text-ink">समझ गया ✓</button>
+  </aside>
+
+  <!-- Add-letter dialog -->
+  <dialog id="add" class="m-auto max-h-[calc(100dvh-2rem)] w-[min(640px,calc(100vw-2rem))] overflow-y-auto rounded-3xl bg-paper p-0 text-ink shadow-2xl backdrop:bg-ink/40 backdrop:backdrop-blur-sm">
+    <div class="flex items-center justify-between border-b border-hair px-6 py-4">
+      <h2 class="text-2xl font-bold">नया पत्र जोड़ें</h2>
+      <button id="close-add" class="btn-quiet !min-h-10 !px-3" aria-label="Close">✕</button>
+    </div>
+    <div class="space-y-6 p-6">
+      <div class="flex flex-col items-center gap-5 sm:flex-row sm:items-start">
+        <div class="grid size-52 shrink-0 place-items-center rounded-2xl border-4 border-ink bg-white p-2">
+          <canvas id="qr" class="size-full" aria-label="QR code to link your phone"></canvas>
+        </div>
+        <div>
+          <div class="text-lg font-bold">📱 फ़ोन के कैमरे से यह QR स्कैन करें</div>
+          <ol class="mt-2 list-decimal space-y-1.5 pl-5 text-ink-dim">
+            <li>फ़ोन का कैमरा खोलें, QR की तरफ़ करें</li>
+            <li>जो लिंक आए उसे खोलें — बस, फ़ोन जुड़ गया</li>
+            <li>पत्र की फ़ोटो लें — यहाँ अपने आप आ जाएगी</li>
+          </ol>
+          <p id="phones-linked" class="mt-3 hidden rounded-lg bg-leaf/10 px-3 py-2 text-[15px] font-semibold text-leaf"></p>
+          <p class="mt-3 text-sm text-ink-mute">QR <span id="qr-exp">15</span> मिनट तक चलेगा · one-time code</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3 text-ink-mute"><span class="h-px flex-1 bg-hair"></span>या · or<span class="h-px flex-1 bg-hair"></span></div>
+
+      <div class="grid gap-3 sm:grid-cols-2">
+        <label class="btn-quiet cursor-pointer">
+          🖼 कंप्यूटर से फ़ोटो चुनें
+          <input id="file" type="file" accept="image/*" multiple class="sr-only" />
+        </label>
+        <button id="show-type" class="btn-quiet">⌨ पत्र टाइप करें</button>
+      </div>
+      <form id="type-form" class="hidden space-y-3">
+        <textarea id="type-text" rows="6" class="field !min-h-40 py-3" placeholder="जैसे: ग्राम बेलदारी में हैंडपंप दो महीने से खराब है…"></textarea>
+        <button class="btn-primary w-full">सहेजें · Save</button>
+      </form>
+    </div>
+  </dialog>
+
+  <script>
+    import QRCode from "qrcode";
+    import { api, getMe, toast, type Letter } from "../lib/api";
+    import { emptyState, letterRow } from "../lib/render";
+
+    const $ = (id: string) => document.getElementById(id)!;
+    $("today").textContent = new Date().toLocaleDateString("hi-IN", { weekday: "long", day: "numeric", month: "long" });
+    getMe().then((me) => ($("hello-name").textContent = `, ${me.name}`));
+
+    // ---------------- data
+    const seen = new Set<number>();
+    let firstLoad = true;
+
+    async function refresh() {
+      const [s, work, recent] = await Promise.all([
+        api("/api/summary"), api<Letter[]>("/api/letters?view=today&limit=20"),
+        api<Letter[]>("/api/letters?view=recent&limit=6"),
+      ]);
+      const due = s.overdue + s.due_soon;
+      $("work-count").textContent = due ? `(${due})` : "";
+      $("work-sub").textContent = s.overdue
+        ? `⚠ ${s.overdue} देर से · ${s.due_soon} जल्द`
+        : due ? `${due} cases due in 3 days` : "Today's work";
+      const ny = $("needs-you");
+      ny.classList.toggle("hidden", !s.needs_you);
+      ny.classList.toggle("flex", !!s.needs_you);
+      $("needs-you-text").textContent = `${s.needs_you} पत्र आपकी मदद चाहते हैं · need a quick check`;
+
+      $("work-list").innerHTML = work.length
+        ? work.map((l) => letterRow(l)).join("")
+        : emptyState("🌿", "आज कोई काम बाकी नहीं", "Nothing due in the next 3 days");
+      $("recent-list").innerHTML = recent.length
+        ? recent.map((l) => letterRow(l, { fresh: !firstLoad && !seen.has(l.id) })).join("")
+        : emptyState("📷", "अभी कोई पत्र नहीं", "Add your first letter with the big button above");
+      recent.forEach((l) => seen.add(l.id));
+      firstLoad = false;
+    }
+    refresh().catch((e) => toast(e.message, "err"));
+
+    // ---------------- live updates
+    let timer: number | undefined;
+    const soon = () => { clearTimeout(timer); timer = window.setTimeout(() => refresh().catch(() => {}), 250); };
+    const live = $("live");
+    function setLive(on: boolean) {
+      live.innerHTML = on
+        ? `<span class="size-2 rounded-full bg-leaf animate-pulse"></span> लाइव`
+        : `<span class="size-2 rounded-full bg-ink-mute"></span> जुड़ रहा है…`;
+    }
+    const es = new EventSource("/api/events");
+    es.onopen = () => setLive(true);
+    es.onerror = () => setLive(false);
+    es.addEventListener("letter.created", () => { toast("📷 नया पत्र आया · New letter arrived"); soon(); });
+    es.addEventListener("letter.updated", soon);
+    es.addEventListener("device.linked", () => {
+      toast("✓ फ़ोन जुड़ गया · Phone linked");
+      const d = $("add") as HTMLDialogElement;
+      if (d.open) d.close();
+      localStorage.setItem("ngis.phoneLinked", "1");
+    });
+
+    // ---------------- add-letter dialog
+    const dlg = $("add") as HTMLDialogElement;
+    $("open-add").addEventListener("click", async () => {
+      dlg.showModal();
+      try {
+        const [pair, devices] = await Promise.all([
+          api("/api/devices/pair", { method: "POST", json: {} }), api<any[]>("/api/devices"),
+        ]);
+        const url = `${location.origin}${pair.path}`;
+        const cv = $("qr") as HTMLCanvasElement;
+        await QRCode.toCanvas(cv, url, { width: 400, margin: 1, errorCorrectionLevel: "M", color: { dark: "#33210F", light: "#FFFFFF" } });
+        cv.style.width = cv.style.height = "100%";   // the library pins 400px inline
+        if (devices.length) {
+          const p = $("phones-linked");
+          p.textContent = `✓ ${devices.length} फ़ोन पहले से जुड़े हैं — फ़ोन पर 📷 NGIS खोलें और फ़ोटो लें`;
+          p.classList.remove("hidden");
+        }
+      } catch (e: any) { toast(e.message, "err"); }
+    });
+    $("close-add").addEventListener("click", () => dlg.close());
+    dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
+
+    $("file").addEventListener("change", async (e) => {
+      const files = [...((e.target as HTMLInputElement).files ?? [])];
+      dlg.close();
+      for (const f of files) {
+        const fd = new FormData();
+        fd.append("file", f);
+        fd.append("client_uuid", crypto.randomUUID());
+        try { await api("/api/letters/upload", { method: "POST", body: fd }); }
+        catch (x: any) { toast(x.message, "err"); }
+      }
+      (e.target as HTMLInputElement).value = "";
+    });
+    $("show-type").addEventListener("click", () => { $("type-form").classList.remove("hidden"); ($("type-text") as HTMLTextAreaElement).focus(); });
+    $("type-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const ta = $("type-text") as HTMLTextAreaElement;
+      try {
+        const l = await api<Letter>("/api/letters/typed", { method: "POST", json: { text: ta.value } });
+        ta.value = ""; dlg.close();
+        location.href = `/case/?id=${l.id}`;
+      } catch (x: any) { toast(x.message, "err"); }
+    });
+
+    // ---------------- progressive tips
+    const TIPS = [
+      "किसी भी मामले पर क्लिक करें — असली पत्र की फ़ोटो और पूरी जानकारी वहीं है।",
+      "अगर विभाग गलत लगे, मामले में जाकर एक क्लिक में बदलें — सिस्टम आपसे सीखता है।",
+      "फ़ोन पर QR एक बार स्कैन करने के बाद ‘होम स्क्रीन पर जोड़ें’ दबाएँ — फिर रोज़ बस 📷 NGIS खोलें।",
+      "नेटवर्क न हो तब भी फ़ोटो लें — फ़ोन उन्हें संभाल कर रखेगा और नेटवर्क आते ही भेज देगा।",
+      "ऊपर 🔍 खोजें से नाम, गाँव या केस नंबर से कोई भी पुराना मामला ढूँढें।",
+      "👥 टीम में आप क्लर्क जोड़ सकते हैं और जुड़े हुए फ़ोन देख/हटा सकते हैं।",
+    ];
+    const tipIdx = Number(localStorage.getItem("ngis.tip") ?? 0);
+    if (tipIdx < TIPS.length) {
+      $("tip-text").textContent = TIPS[tipIdx];
+      $("tip").classList.replace("hidden", "flex");
+      $("tip-next").addEventListener("click", () => {
+        localStorage.setItem("ngis.tip", String(tipIdx + 1));
+        $("tip").classList.replace("flex", "hidden");
+      });
+    }
+  </script>
+</Base>
