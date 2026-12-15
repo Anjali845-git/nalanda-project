@@ -10,6 +10,7 @@ import Base from "../../layouts/Base.astro";
       <button id="print" class="btn-primary ml-auto">🖨 प्रिंट / PDF</button>
     </div>
     <p class="mt-2 text-[15px] text-ink-mute">पत्र पर क्लिक करके कुछ भी बदल सकते हैं। PDF के लिए प्रिंट में “Save as PDF” चुनें।</p>
+    <p id="ai-note" class="mt-2 hidden rounded-lg bg-saffron/20 px-3 py-2 text-[15px] font-semibold text-madder">शिकायत का अनुवाद AI ने किया है — प्रिंट से पहले पढ़ लें · AI translation, please check</p>
   </div>
   <article id="sheet" contenteditable="true" spellcheck="false" aria-label="Forwarding letter, editable"
     class="mx-auto mt-5 min-h-[297mm] max-w-[210mm] bg-white p-[12mm] text-black shadow-lg sm:p-[20mm]"></article>
@@ -42,6 +43,7 @@ import Base from "../../layouts/Base.astro";
         <p class="mt-6 font-bold">${esc(f.subject)}</p>
         <div class="mt-4 whitespace-pre-wrap leading-relaxed">${esc(f.body)}</div>
         <div class="mt-14 text-right">${f.sign.map((t: string) => `<div class="min-h-6">${esc(t)}</div>`).join("")}</div>`;
+      $("ai-note").classList.toggle("hidden", !f.ai_translated);
       edited = false;
     }
     async function redraw(this: HTMLSelectElement) {

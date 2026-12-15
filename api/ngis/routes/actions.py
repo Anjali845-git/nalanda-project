@@ -2,6 +2,7 @@
 letters about one problem, search by meaning, accuracy, feature switches."""
 from __future__ import annotations
 
+import logging
 import re
 from datetime import timedelta
 
@@ -10,14 +11,16 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import features, learn
+from .. import features, learn, translate
 from .. import models as m
+from ..database import apply_tenant_scope
 from ..deps import Principal, audit, current_principal, emit, ensure_visible, get_db, require_role
 from ..similar import rank
 from ..sorting import CATEGORIES
-from .letters import _get_visible, _scoped, letter_out
+from .letters import _get_visible, current_translation, letter_out
 
 router = APIRouter(prefix="/api", tags=["actions"])
+log = logging.getLogger("ngis")
 
 DUPLICATE_AT = 0.28
 DUPLICATE_AT_OTHER_PLACE = 0.6   # no matching village: demand near-identical text
@@ -78,12 +81,13 @@ def remove_officer(officer_id: int, p: Principal = Depends(current_principal), d
 
 
 # ---------------------------------------------------------------- forwarding
-def _forwarding_text(l: m.Letter, unit: m.Unit, o: m.Officer | None, lang: str) -> dict:
+def _forwarding_text(l: m.Letter, unit: m.Unit, o: m.Officer | None, lang: str,
+                     translated: str | None = None) -> dict:
     today = f"{m.ist_date():%d/%m/%Y}"
     got = f"{m.ist_date(l.received_at):%d/%m/%Y}"
     due = f"{l.due_on:%d/%m/%Y}" if l.due_on else "—"
     to = [o.name, o.designation] if o else [l.department or ""]
-    gist = (l.transcription or "").strip()
+    gist = (translated or l.transcription or "").strip()
     gist = gist[:900] + ("…" if len(gist) > 900 else "")
     if lang == "en":
         return {"office": f"Office of the Sub-Divisional Officer, {unit.name}", "gov": "Government of Bihar",
@@ -92,7 +96,7 @@ def _forwarding_text(l: m.Letter, unit: m.Unit, o: m.Officer | None, lang: str) 
                 "body": "Sir/Madam,\n\n"
                         f"A grievance from {l.complainant_name or 'the applicant'} (village {l.village or '—'}, "
                         f"block {l.block or '—'}), received on {got}, is forwarded for necessary action.\n\n"
-                        f"Grievance:\n{l.summary_en or gist}\n\n"
+                        f"Grievance:\n{gist if translated else l.summary_en or gist}\n\n"
                         f"Please take action as per rules by {due} and inform this office of the action taken.",
                 "sign": ["Yours faithfully,", "", f"Sub-Divisional Officer, {unit.name}"]}
     hi = unit.name_hi or unit.name
@@ -116,7 +120,48 @@ def forwarding(letter_id: int, lang: str = Query("hi", pattern="^(hi|en)$"), off
     o = db.get(m.Officer, officer_id) if officer_id else None
     if officer_id and (not o or o.unit_id != l.unit_id):
         raise HTTPException(404, "Not found")
-    return _forwarding_text(l, db.get(m.Unit, l.unit_id), o, lang)
+    # Uses a translation only if someone already asked for one on the case page.
+    t = current_translation(db, l, lang) if features.enabled(db, l.unit_id, "translate") else None
+    return {**_forwarding_text(l, db.get(m.Unit, l.unit_id), o, lang, t["text"] if t else None),
+            "ai_translated": bool(t)}
+
+
+# ---------------------------------------------------------------- translation
+class TranslateIn(BaseModel):
+    lang: str | None = Field(None, pattern="^(hi|en)$")   # default: the other language
+
+
+@router.post("/letters/{letter_id}/translate")
+def translate_letter(letter_id: int, body: TranslateIn, p: Principal = Depends(current_principal),
+                     db: Session = Depends(get_db)):
+    l = _get_visible(db, p, letter_id)
+    if l.state != "ready" or l.erased_at or not l.transcription:
+        raise HTTPException(409, "यह पत्र अभी तैयार नहीं है · This letter isn't ready")
+    if not features.enabled(db, l.unit_id, "translate"):
+        raise HTTPException(403, "अनुवाद बंद है · Translation is switched off")
+    text, unit_id = l.transcription, l.unit_id
+    lang = body.lang or ("en" if translate.is_hindi(text) else "hi")
+    if saved := current_translation(db, l, lang):
+        return saved
+    if not translate.available():
+        raise HTTPException(503, "अनुवाद अभी चालू नहीं है · Translation isn't set up yet")
+    # Don't hold a database connection while waiting for the AI.
+    db.commit()
+    try:
+        out, complete = translate.translate(text, lang, [l.complainant_name or ""])
+    except translate.TranslateBusy:
+        raise HTTPException(503, "AI अभी व्यस्त है, थोड़ी देर बाद कोशिश करें · Busy, please try again")
+    except Exception as e:  # noqa: BLE001 — log the type only: messages may quote the letter
+        log.error("translation failed for letter %s: %s", letter_id, type(e).__name__)
+        raise HTTPException(502, "अनुवाद नहीं हो पाया · Translation failed")
+    apply_tenant_scope(db, p.unit_ids)   # the commit above ended the scoped transaction
+    db.refresh(l)
+    if l.erased_at:
+        raise HTTPException(409, "This case's personal data was erased under the retention policy")
+    db.merge(m.Translation(letter_id=letter_id, lang=lang, unit_id=unit_id, text=out, complete=complete,
+                           source_hash=translate.source_hash(text), at=m.utcnow()))
+    audit(db, "letter.translated", unit_id=unit_id, user_id=p.user.id, target=l.case_no, detail={"lang": lang})
+    return {"lang": lang, "text": out, "complete": complete}
 
 
 class ContactIn(BaseModel):
@@ -231,14 +276,18 @@ def search(q: str = Query(min_length=2, max_length=200), p: Principal = Depends(
            db: Session = Depends(get_db)):
     """Search by meaning over the newest letters. Exact name / case-number
     search stays in GET /letters?q=."""
-    rows = {x.id: x for x in db.scalars(_scoped(p).where(m.Letter.transcription.is_not(None))
-                                        .order_by(m.Letter.id.desc()).limit(MAX_CANDIDATES))}
-    docs = {i: f"{x.transcription} {x.summary_en or ''} {x.village or ''}" for i, x in rows.items()}
+    # Compare on the text alone; load whole letters only for the results.
+    docs = {i: f"{t} {s or ''} {v or ''}" for i, t, s, v in db.execute(
+        select(m.Letter.id, m.Letter.transcription, m.Letter.summary_en, m.Letter.village)
+        .where(m.Letter.unit_id.in_(p.unit_ids), m.Letter.transcription.is_not(None))
+        .order_by(m.Letter.id.desc()).limit(MAX_CANDIDATES))}
     hits = rank(q, docs)
     # Drop weak matches relative to the best one: "broken handpump" should not
     # list burnt transformers just because both are broken.
     floor = max(SEARCH_AT, hits[0][1] * 0.5) if hits else 0
-    return [letter_out(rows[i]) for i, s in hits if s >= floor][:30]
+    best = [i for i, s in hits if s >= floor][:30]
+    rows = {x.id: x for x in db.scalars(select(m.Letter).where(m.Letter.id.in_(best)))}
+    return [letter_out(rows[i]) for i in best]
 
 
 @router.get("/accuracy")

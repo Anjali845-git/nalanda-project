@@ -135,11 +135,21 @@ import Base from "../../layouts/Base.astro";
            ${a.checked < 30 ? `<p class="mt-1 text-[15px] text-ink-mute">अभी कम पत्र जाँचे गए हैं — 30+ के बाद यह आँकड़ा भरोसेमंद होगा।</p>` : ""}
            ${a.most_corrected.length ? `<p class="mt-1 text-[15px] text-ink-mute">सबसे ज़्यादा सुधार: ${a.most_corrected.map(([c, n]: [string, number]) => `${esc(catHi(c))} (${n})`).join(", ")}</p>` : ""}`
         : `<p class="text-ink-mute">मामलों में “✓ हाँ, सही है” या “बदलें” दबाते रहें — यहाँ असली आँकड़ा दिखेगा।</p>`;
+      if (a.months.length) $("accuracy").innerHTML += `
+        <div class="label mb-2 mt-5">हर महीने · Month by month</div>
+        <ul class="space-y-2 text-[15px]">${a.months.map((x: any) => `
+          <li class="grid grid-cols-[4.5rem_1fr_auto] items-center gap-3">
+            <span>${new Date(x.month + "-01T00:00").toLocaleDateString("hi-IN", { month: "short", year: "2-digit" })}</span>
+            <span class="h-2.5 overflow-hidden rounded-full bg-ink/5" aria-hidden="true"><span class="block h-full rounded-full bg-terracotta" style="width:${x.percent}%"></span></span>
+            <span><b>${x.percent}%</b> <span class="text-ink-mute">· ${x.right}/${x.checked}</span></span></li>`).join("")}</ul>`;
+      if (a.read_by_ai) $("accuracy").innerHTML += `
+        <p class="mt-4 text-[15px] text-ink-mute">📷 AI ने ${a.read_by_ai} फ़ोटो पढ़े; ${a.reading_fixed} का पाठ लोगों ने सुधारा (${a.days} दिन)।</p>`;
     }
 
     const SWITCH: Record<string, [string, string]> = {
       duplicates: ["एक जैसी शिकायतें सुझाएँ · Same-problem suggestions", "एक ही समस्या के पत्र साथ दिखाता है"],
       learning: ["आपके सुधारों से सीखें · Learn from corrections", "मिलते-जुलते नए पत्र वैसे ही छाँटता है"],
+      translate: ["🌐 अनुवाद · Translation", "बटन दबाने पर पत्र Gemini AI को जाता है; पहचाने गए नाम और नंबर छिपाकर"],
       whatsapp: ["WhatsApp बटन", "भेजने से पहले WhatsApp में आप देखते हैं; नागरिक का नाम नहीं जाता"],
       voice: ["🎤 बोलकर लिखें · Voice typing", "ध्यान दें: Chrome में आवाज़ Google को जाती है"],
     };

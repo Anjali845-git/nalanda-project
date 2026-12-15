@@ -45,7 +45,30 @@ Tests: `cd api && .venv/bin/python -m pytest -q`
 | Same problem | Open letters about one issue are suggested, and a person confirms the link. Text similarity runs locally (`ngis/similar.py`): concept folding + TF-IDF, **not** neural embeddings. |
 | Learning | A new letter that closely matches one the office already sorted by hand follows that decision, and is flagged for a check. No model is trained; nothing crosses offices. |
 | Accuracy | `GET /api/accuracy`: share of *checked* letters sorted right first time. `python -m ngis.evals` is a 30-letter **synthetic** regression set, not real-world accuracy. |
+| Translation | On request, Hindi ↔ English with Gemini (`ngis/translate.py`). Recognised names, phones and ID numbers are replaced by tokens first and restored here. Masking is pattern-based, so an unusually written name can slip through. Saved per letter; editing the letter retires the old translation. |
+| Erasure | Also wipes the copies of personal text in the edit history and translations. |
 | Switches | Per-office features in `ngis/features.py`. Voice typing is off by default: in Chrome the audio goes to Google. |
+
+### Server processes
+
+Run several: `uvicorn ngis.main:app --workers 4`. Measured on an 8-core Mac
+with local Postgres (made-up data, 100,000 letters, 100 offices, 50 people
+clicking at once): p95 under 100 ms for every action with 4 processes, but
+2–3 s with 1. The login attempt limit is counted per process.
+
+## Tests
+
+```bash
+cd api
+python -m pytest -q          # SQLite
+# The same tests on Postgres with row-level security ON. Use a throwaway
+# database (tables are dropped) and a normal role, not a superuser:
+NGIS_TEST_DATABASE_URL=postgresql://ngis_app:…@localhost/ngis_test python -m pytest -q
+python loadtest.py --help    # load test with made-up letters
+```
+
+Run the Postgres tests whenever tables or `sql/rls.sql` change: SQLite has no
+row-level security, so it cannot notice a policy that blocks real work.
 
 New tables are created on start, but there is no migration tool yet: changing an
 existing table's columns needs a manual `ALTER TABLE`.

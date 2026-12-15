@@ -35,16 +35,16 @@ import Base from "../layouts/Base.astro";
 
   <!-- Today's work list -->
   <section id="work" class="card mt-6 scroll-mt-24 p-2 sm:p-3">
-    <div class="flex items-center justify-between px-3 pb-1 pt-2">
-      <h2 class="text-xl font-bold">आज के काम <span class="font-normal text-ink-mute">· due soon & late</span></h2>
-      <a href="/cases/?view=open" class="text-[15px] font-semibold text-terracotta hover:underline">सभी खुले →</a>
+    <div class="flex items-center justify-between gap-3 px-3 pb-1 pt-2">
+      <h2 class="text-xl font-bold">आज के काम <span class="hidden font-normal text-ink-mute sm:inline">· due soon & late</span></h2>
+      <a href="/cases/?view=open" class="shrink-0 text-[15px] font-semibold text-terracotta hover:underline">सभी खुले →</a>
     </div>
     <div id="work-list" aria-live="polite"><div class="p-6 text-center text-ink-mute"><span class="spinner"></span></div></div>
   </section>
 
   <!-- Recent arrivals — new photos slide in live -->
   <section class="card mt-6 p-2 sm:p-3">
-    <div class="flex items-center justify-between px-3 pb-1 pt-2">
+    <div class="flex items-center justify-between gap-3 px-3 pb-1 pt-2">
       <h2 class="text-xl font-bold">हाल के पत्र <span class="font-normal text-ink-mute">· just arrived</span></h2>
       <span id="live" class="flex items-center gap-1.5 text-sm text-ink-mute" title="Live updates">
         <span class="size-2 rounded-full bg-ink-mute"></span> <span>…</span>

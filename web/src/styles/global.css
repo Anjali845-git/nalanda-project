@@ -23,7 +23,8 @@
   --animate-rise: rise .5s var(--ease-out) both;
   --animate-arrive: arrive .7s var(--ease-out) both;
 
-  @keyframes rise { from { opacity: 0; transform: translateY(8px) } to { opacity: 1; transform: none } }
+  /* Movement only, no fade: if an animation stalls, content must still show. */
+  @keyframes rise { from { transform: translateY(8px) } to { transform: none } }
   @keyframes arrive {
     0% { opacity: 0; transform: translateY(-6px); background-color: rgb(233 162 27 / .35) }
     100% { opacity: 1; transform: none }

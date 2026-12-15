@@ -4,7 +4,9 @@ import tempfile
 
 _tmp = tempfile.mkdtemp(prefix="ngis-test-")
 os.environ.update({
-    "NGIS_DATABASE_URL": f"sqlite:///{_tmp}/test.db",
+    # SQLite by default. Set NGIS_TEST_DATABASE_URL to a throwaway Postgres
+    # database (non-superuser role) to run everything with RLS switched on.
+    "NGIS_DATABASE_URL": os.environ.get("NGIS_TEST_DATABASE_URL", f"sqlite:///{_tmp}/test.db"),
     "NGIS_MEDIA_DIR": f"{_tmp}/media",
     "NGIS_INLINE_WORKER": "0",
     "NGIS_JWT_SECRET": "test-secret-not-for-production-0123456789",
@@ -12,26 +14,33 @@ os.environ.update({
     "GEMINI_API_KEY": "",
 })
 
+from pathlib import Path  # noqa: E402
+
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from PIL import Image  # noqa: E402
 
 from ngis import models as m  # noqa: E402
-from ngis import ocr  # noqa: E402
-from ngis.database import Base, engine, session_scope  # noqa: E402
+from ngis import ocr, translate  # noqa: E402
+from ngis.database import Base, engine, is_postgres, session_scope  # noqa: E402
 from ngis.main import app  # noqa: E402
 from ngis.routes import auth as auth_routes  # noqa: E402
 from ngis.security import hash_password  # noqa: E402
 
 PASSWORD = "correct-horse-1"
+RLS_SQL = (Path(__file__).parent.parent / "sql" / "rls.sql").read_text()
 
 
 @pytest.fixture(autouse=True)
 def fresh_db():
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
+    if is_postgres():
+        with engine.begin() as conn:
+            conn.connection.cursor().execute(RLS_SQL)  # raw: the file contains %I
     auth_routes._attempts.clear()
     ocr.set_engine(None)
+    translate.set_translator(None)
     with session_scope() as db:
         nld = m.Unit(code="NLD", kind="district", name="Nalanda")
         db.add(nld); db.flush()

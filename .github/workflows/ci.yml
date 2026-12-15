@@ -2,12 +2,19 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "phase-*"]
   pull_request:
 
 jobs:
   api:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci-only
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     defaults:
       run:
         working-directory: api
@@ -19,7 +26,17 @@ jobs:
           cache: pip
           cache-dependency-path: api/requirements*.txt
       - run: pip install -r requirements.txt -r requirements-dev.txt
-      - run: python -m pytest -q
+      - name: Tests on SQLite
+        run: python -m pytest -q
+      - name: Tests on Postgres, with row-level security
+        env:
+          PGPASSWORD: ci-only
+          NGIS_TEST_DATABASE_URL: postgresql://ngis_app:ci-only@localhost:5432/ngis_test
+        run: |
+          # A normal role: superusers bypass row-level security.
+          psql -h localhost -U postgres -c "CREATE ROLE ngis_app LOGIN PASSWORD 'ci-only'"
+          psql -h localhost -U postgres -c "CREATE DATABASE ngis_test OWNER ngis_app"
+          python -m pytest -q
 
   web:
     runs-on: ubuntu-latest
@@ -34,4 +51,5 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+      - run: npm run check
       - run: npm run build

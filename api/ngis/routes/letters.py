@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
-from .. import features
+from .. import features, translate
 from .. import models as m
 from ..config import settings
 from ..deps import Principal, audit, current_device, current_principal, emit, ensure_visible, get_db
@@ -208,6 +208,17 @@ def _get_visible(db: Session, p: Principal, letter_id: int) -> m.Letter:
     return letter
 
 
+def current_translation(db: Session, letter: m.Letter, lang: str | None = None) -> dict | None:
+    """The saved translation, unless the letter's text has changed since."""
+    if not letter.transcription:
+        return None
+    lang = lang or ("en" if translate.is_hindi(letter.transcription) else "hi")
+    t = db.get(m.Translation, (letter.id, lang))
+    if not t or t.source_hash != translate.source_hash(letter.transcription):
+        return None
+    return {"lang": t.lang, "text": t.text, "complete": t.complete}
+
+
 @router.get("/letters/{letter_id}")
 def get_letter(letter_id: int, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
     letter = _get_visible(db, p, letter_id)
@@ -215,6 +226,8 @@ def get_letter(letter_id: int, p: Principal = Depends(current_principal), db: Se
                          .order_by(m.Correction.at.desc()).limit(50)).all()
     out = letter_out(letter, full=True)
     out["features"] = features.for_unit(db, letter.unit_id)
+    out["features"]["translate"] &= translate.available()
+    out["translation"] = current_translation(db, letter)
     out["history"] = [{"field": c.field, "old": c.old_value, "new": c.new_value, "at": c.at}
                       for c in history]
     return out

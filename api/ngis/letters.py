@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from . import features, learn
@@ -61,6 +61,9 @@ def apply_text(db: Session, letter: m.Letter, text: str, ocr: OcrResult | None =
     assign_case_no(db, letter)
 
 
+PERSONAL_FIELDS = ("transcription", "complainant_name", "complainant_phone", "village")
+
+
 def erase_personal_data(db: Session, letter: m.Letter) -> None:
     """Right to erasure / retention: wipe who-and-what, keep the statistics
     (category, block, dates, status) that the district reports rely on."""
@@ -69,6 +72,12 @@ def erase_personal_data(db: Session, letter: m.Letter) -> None:
     for f in ("image_key", "transcription", "complainant_name", "complainant_phone",
               "village", "summary_en", "letter_date"):
         setattr(letter, f, None)
+    # Copies count too: the edit history and translations hold the same text.
+    # The history rows stay (who changed which field, when), without the words.
+    db.execute(update(m.Correction).where(m.Correction.letter_id == letter.id,
+                                          m.Correction.field.in_(PERSONAL_FIELDS))
+               .values(old_value=None, new_value=None))
+    db.execute(delete(m.Translation).where(m.Translation.letter_id == letter.id))
     letter.erased_at = m.utcnow()
     audit(db, "letter.erased", unit_id=letter.unit_id, target=letter.case_no)
 

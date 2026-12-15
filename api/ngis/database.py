@@ -37,6 +37,10 @@ def _make_engine(url: str):
             cur.execute("PRAGMA busy_timeout=30000")
             cur.close()
         return eng
+    # Newer SQLAlchemy reads a bare postgresql:// as psycopg 3; we ship psycopg2.
+    scheme, rest = url.split("://", 1)
+    if scheme in ("postgres", "postgresql"):
+        url = f"postgresql+psycopg2://{rest}"
     # Supabase transaction pooler (6543) already pools; don't double-pool.
     if ":6543/" in url:
         return create_engine(url, poolclass=NullPool)

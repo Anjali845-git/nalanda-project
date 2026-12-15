@@ -20,7 +20,7 @@ DO $$
 DECLARE t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY['letters', 'corrections', 'devices', 'events', 'pairings',
-                           'officers', 'contacts', 'issue_links', 'feature_flags'] LOOP
+                           'officers', 'contacts', 'issue_links', 'feature_flags', 'translations'] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);
     EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON %I', t);
@@ -36,9 +36,15 @@ CREATE POLICY lookup_by_hash ON devices FOR SELECT USING (true);
 DROP POLICY IF EXISTS lookup_by_hash ON pairings;
 CREATE POLICY lookup_by_hash ON pairings FOR SELECT USING (true);
 
--- jobs: only the worker touches them; the API inserts when a photo arrives.
+-- jobs: the API queues work for a letter it may see (INSERT … RETURNING needs
+-- SELECT too); only the worker may claim or finish a job.
 ALTER TABLE jobs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE jobs FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS worker_only ON jobs;
-CREATE POLICY worker_only ON jobs USING (coalesce(current_setting('ngis.worker', true), '') = 'on')
-  WITH CHECK (true);
+CREATE POLICY worker_only ON jobs USING (coalesce(current_setting('ngis.worker', true), '') = 'on');
+DROP POLICY IF EXISTS queue_own_letters ON jobs;
+CREATE POLICY queue_own_letters ON jobs FOR INSERT
+  WITH CHECK (EXISTS (SELECT 1 FROM letters l WHERE l.id = letter_id AND ngis_visible(l.unit_id)));
+DROP POLICY IF EXISTS see_own_jobs ON jobs;
+CREATE POLICY see_own_jobs ON jobs FOR SELECT
+  USING (EXISTS (SELECT 1 FROM letters l WHERE l.id = letter_id AND ngis_visible(l.unit_id)));
