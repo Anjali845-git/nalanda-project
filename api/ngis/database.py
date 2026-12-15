@@ -8,13 +8,17 @@ Tenant isolation is enforced twice:
 """
 from __future__ import annotations
 
+import re
 from contextlib import contextmanager
 
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.pool import NullPool
 
-from .config import settings
+from .config import API_DIR, settings
+
+
+SETUP_LOCK = 618033   # any fixed number: one server process sets up at a time
 
 
 class Base(DeclarativeBase):
@@ -43,8 +47,47 @@ def _make_engine(url: str):
         url = f"postgresql+psycopg2://{rest}"
     # Supabase transaction pooler (6543) already pools; don't double-pool.
     if ":6543/" in url:
+        if settings.db_role:
+            raise ValueError("NGIS_DB_ROLE needs the session pooler (port 5432), not port 6543")
         return create_engine(url, poolclass=NullPool)
-    return create_engine(url, pool_pre_ping=True, pool_size=10, max_overflow=20)
+    eng = create_engine(url, pool_pre_ping=True, pool_size=settings.db_pool, max_overflow=settings.db_pool)
+    if settings.db_role:
+        _work_as_role(eng, url, _identifier(settings.db_role))
+    return eng
+
+
+def _identifier(name: str) -> str:
+    if not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", name):
+        raise ValueError("NGIS_DB_ROLE must be a simple lower-case name")
+    return name
+
+
+def _work_as_role(eng, url: str, role: str) -> None:
+    """Create the role and its private schema once, then switch every
+    connection to it. Not `public`: Supabase publishes that schema as an API."""
+    def setup(cur):
+        cur.execute("SELECT pg_advisory_xact_lock(%s)", (SETUP_LOCK,))
+        cur.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,))
+        if not cur.fetchone():
+            cur.execute(f"CREATE ROLE {role} NOLOGIN")
+            cur.execute(f"GRANT {role} TO CURRENT_USER")
+        cur.execute("SELECT 1 FROM pg_namespace WHERE nspname = %s", (role,))
+        if not cur.fetchone():
+            cur.execute(f"CREATE SCHEMA {role} AUTHORIZATION {role}")
+
+    done = False
+
+    @event.listens_for(eng, "connect", insert=True)
+    def _switch(dbapi_conn, _):
+        nonlocal done
+        with dbapi_conn.cursor() as cur:
+            if not done:
+                setup(cur)
+                dbapi_conn.commit()
+                done = True
+            cur.execute(f"SET ROLE {role}")
+            cur.execute(f"SET search_path = {role}")
+        dbapi_conn.commit()   # otherwise the pool's rollback would undo it
 
 
 engine = _make_engine(settings.database_url)
@@ -83,4 +126,13 @@ def session_scope(unit_ids: list[int] | None = None):
 
 def init_db() -> None:
     from . import models  # noqa: F401  (register tables)
-    Base.metadata.create_all(engine)
+    if not is_postgres():
+        Base.metadata.create_all(engine)
+        return
+    with engine.begin() as conn:
+        conn.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": SETUP_LOCK})
+        if conn.scalar(text("SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user")):
+            raise RuntimeError("This database user ignores row-level security, so offices would not be "
+                               "separated. Set NGIS_DB_ROLE=ngis_app, or connect as a plain role.")
+        Base.metadata.create_all(conn)
+        conn.connection.cursor().execute((API_DIR / "sql" / "rls.sql").read_text())

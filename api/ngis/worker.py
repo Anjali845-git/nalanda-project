@@ -86,7 +86,9 @@ def process_read_letter(job_id: int) -> None:
         return
 
     try:
-        result = engine.read(storage.get(image_key))
+        with session_scope(unit_ids=None) as db:
+            photo = storage.get(db, image_key)
+        result = engine.read(photo)
     except RetryableOcrError as e:
         _finish(job_id, ok=False, error=str(e)[:500], retry=True)
         return

@@ -52,6 +52,8 @@
   <div class="net" id="net"><span class="dot"></span><span id="net-t">ऑनलाइन</span></div>
 </header>
 
+<p id="test-site" class="hide" style="background:var(--madder);color:#FFF8EA;padding:8px 14px;text-align:center;font-weight:600">परीक्षण साइट — असली पत्र न भेजें · Sample letters only</p>
+
 <main>
   <!-- not linked yet -->
   <section id="v-unlinked" class="card hide">
@@ -236,6 +238,17 @@
     setInterval(function () { if (navigator.onLine) flush(); }, 20000);
   })();
 })();
+</script>
+<script>
+  // Remembered, so the warning also shows when the page opens with no signal.
+  (function () {
+    var el = document.getElementById("test-site");
+    function show(on) { el.classList.toggle("hide", !on); }
+    show(localStorage.getItem("ngis-test-site") === "1");
+    fetch("/api/health").then(function (r) { return r.json(); }).then(function (h) {
+      localStorage.setItem("ngis-test-site", h.test_site ? "1" : "0"); show(h.test_site);
+    }).catch(function () {});
+  })();
 </script>
 </body>
 </html>

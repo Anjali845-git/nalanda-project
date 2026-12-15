@@ -39,6 +39,14 @@ class Settings:
         "NGIS_DATABASE_URL", f"sqlite:///{API_DIR / 'data' / 'ngis_api.db'}"))
     media_dir: Path = field(default_factory=lambda: Path(os.environ.get(
         "NGIS_MEDIA_DIR", str(API_DIR / "data" / "media"))))
+    # "local" = files in media_dir. "db" = inside the database, for hosts whose
+    # disk is wiped on restart (a photo is ~150 KB; move to object storage later).
+    media_store: str = os.environ.get("NGIS_MEDIA_STORE", "local")
+    # Postgres only. Log in with the URL's user, then work as this plain role,
+    # in a schema of the same name. Needed on hosts like Supabase whose
+    # standard user bypasses row-level security.
+    db_role: str = os.environ.get("NGIS_DB_ROLE", "")
+    db_pool: int = int(os.environ.get("NGIS_DB_POOL", "10"))
     jwt_secret: str = field(default_factory=_jwt_secret)
     session_hours: int = int(os.environ.get("NGIS_SESSION_HOURS", "12"))
     pairing_minutes: int = int(os.environ.get("NGIS_PAIRING_MINUTES", "15"))
@@ -52,6 +60,13 @@ class Settings:
     # Believe X-Forwarded-For only behind our own proxy; otherwise anyone can
     # forge it and dodge the login limit.
     trust_proxy: bool = _bool("NGIS_TRUST_PROXY", False)
+    # Header in which our host's edge puts the visitor's address, if any.
+    client_ip_header: str = os.environ.get("NGIS_CLIENT_IP_HEADER", "")
+    # Shows a "sample letters only" banner on every page.
+    test_site: bool = _bool("NGIS_TEST_SITE", False)
+    # If set and the database has no users yet, create the pilot offices,
+    # logins (all with this password) and practice letters on first start.
+    first_password: str = os.environ.get("NGIS_FIRST_PASSWORD", "")
     max_upload_mb: int = int(os.environ.get("NGIS_MAX_UPLOAD_MB", "8"))
     # Days after a case is resolved before personal data is erased (DPDP:
     # keep no longer than the purpose needs). Category/date stats are kept.

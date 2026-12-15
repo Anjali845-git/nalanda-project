@@ -24,6 +24,9 @@ log = logging.getLogger("ngis")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    if settings.first_password:
+        from .seed import first_start
+        first_start(settings.first_password)
     stop = None
     if settings.inline_worker:
         from .worker import start_in_thread
@@ -34,7 +37,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="NGIS API", version="0.1.0", lifespan=lifespan,
-              docs_url="/api/docs", openapi_url="/api/openapi.json")
+              docs_url=None if settings.secure_cookies else "/api/docs",
+              openapi_url=None if settings.secure_cookies else "/api/openapi.json")
 
 for r in (auth.router, offices.router, devices.router, letters.router, actions.router, events.router):
     app.include_router(r)
@@ -46,6 +50,7 @@ async def security_headers(request: Request, call_next):
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     resp.headers.setdefault("Referrer-Policy", "no-referrer")  # keeps #pair= codes private
     resp.headers.setdefault("X-Frame-Options", "DENY")
+    resp.headers.setdefault("X-Robots-Tag", "noindex, nofollow")  # an office tool, not for search engines
     resp.headers.setdefault("Permissions-Policy", "camera=(self), geolocation=()")
     if request.url.path.startswith("/api/"):
         resp.headers.setdefault("Cache-Control", "no-store")
@@ -54,7 +59,7 @@ async def security_headers(request: Request, call_next):
 
 @app.get("/api/health")
 def health():
-    return {"ok": True}
+    return {"ok": True, "test_site": settings.test_site}
 
 
 @app.exception_handler(Exception)

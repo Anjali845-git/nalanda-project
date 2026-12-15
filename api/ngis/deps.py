@@ -98,6 +98,8 @@ def emit(db: Session, unit_id: int, kind: str, letter_id: int | None = None) -> 
 
 
 def client_ip(request: Request) -> str:
+    if settings.client_ip_header and (ip := request.headers.get(settings.client_ip_header)):
+        return ip.strip()[:64]
     # The last hop is the one our own proxy wrote; earlier ones are client-supplied.
     fwd = request.headers.get("x-forwarded-for") if settings.trust_proxy else None
     return fwd.split(",")[-1].strip() if fwd else (request.client.host if request.client else "?")

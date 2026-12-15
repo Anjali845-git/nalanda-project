@@ -1,5 +1,5 @@
--- Row-level security for Postgres (Supabase). Apply once after the tables exist:
---   psql "$NGIS_DATABASE_URL" -f api/sql/rls.sql
+-- Row-level security for Postgres (Supabase). The API applies this file itself
+-- every time it starts (database.init_db), so it must stay safe to re-run.
 --
 -- The API sets, per transaction:
 --   ngis.unit_ids = '4,5'   → the offices this request may touch
@@ -20,7 +20,7 @@ DO $$
 DECLARE t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY['letters', 'corrections', 'devices', 'events', 'pairings',
-                           'officers', 'contacts', 'issue_links', 'feature_flags', 'translations'] LOOP
+                           'officers', 'contacts', 'issue_links', 'feature_flags', 'translations', 'photos'] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);
     EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON %I', t);

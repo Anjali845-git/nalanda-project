@@ -59,7 +59,7 @@ def _store_photo(db: Session, *, unit_id: int, file: UploadFile, client_uuid: st
     except BadImage:
         raise HTTPException(422, "That file is not a photo")
     letter = m.Letter(unit_id=unit_id, client_uuid=cid, source=source, state="queued",
-                      image_key=storage.put(unit_id, jpeg), captured_at=_parse_ts(captured_at),
+                      image_key=storage.put(db, unit_id, jpeg), captured_at=_parse_ts(captured_at),
                       device_id=device_id, created_by=user_id)
     db.add(letter)
     db.flush()
@@ -239,7 +239,7 @@ def letter_image(letter_id: int, p: Principal = Depends(current_principal), db: 
     if not letter.image_key:
         raise HTTPException(404, "No photo")
     audit(db, "letter.photo_viewed", unit_id=letter.unit_id, user_id=p.user.id, target=str(letter.id))
-    return Response(storage.get(letter.image_key), media_type="image/jpeg",
+    return Response(storage.get(db, letter.image_key), media_type="image/jpeg",
                     headers={"Cache-Control": "private, max-age=3600"})
 
 

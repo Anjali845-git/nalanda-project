@@ -68,7 +68,7 @@ def erase_personal_data(db: Session, letter: m.Letter) -> None:
     """Right to erasure / retention: wipe who-and-what, keep the statistics
     (category, block, dates, status) that the district reports rely on."""
     if letter.image_key:
-        storage.delete(letter.image_key)
+        storage.delete(db, letter.image_key)
     for f in ("image_key", "transcription", "complainant_name", "complainant_phone",
               "village", "summary_en", "letter_date"):
         setattr(letter, f, None)

@@ -10,10 +10,12 @@ from __future__ import annotations
 import secrets
 
 from sqlalchemy import select
+from sqlalchemy import text as sql_text
+from sqlalchemy.orm import Session
 
 from . import models as m
 from .config import API_DIR
-from .database import init_db, session_scope
+from .database import SETUP_LOCK, init_db, is_postgres, session_scope
 from .letters import apply_text
 from .security import hash_password
 
@@ -49,32 +51,50 @@ PRACTICE = [
 ]
 
 
+def fill(db: Session, password_for) -> list[str]:
+    """Add whatever is missing. Returns 'username role password' lines."""
+    creds: list[str] = []
+    units: dict[str, m.Unit] = {u.code: u for u in db.scalars(select(m.Unit))}
+    for code, kind, name, name_hi, parent in TREE:
+        if code not in units:
+            u = m.Unit(code=code, kind=kind, name=name, name_hi=name_hi,
+                       parent_id=units[parent].id if parent else None)
+            db.add(u)
+            db.flush()
+            units[code] = u
+    for username, role, name, code in USERS:
+        if db.scalar(select(m.User).where(m.User.username == username)):
+            continue
+        pw = password_for(username)
+        db.add(m.User(username=username, role=role, name=name, unit_id=units[code].id,
+                      password_hash=hash_password(pw)))
+        creds.append(f"{username:18} {role:6} {pw}")
+    hls = units["HLS"]
+    if not db.scalar(select(m.Letter).where(m.Letter.unit_id == hls.id)):
+        for text in PRACTICE:
+            letter = m.Letter(unit_id=hls.id, source="typed")
+            db.add(letter)
+            db.flush()
+            apply_text(db, letter, text)
+    return creds
+
+
+def first_start(password: str) -> None:
+    """Hosted test site: fill an empty database once. Never touches one that
+    already has users, so changing the setting later resets nobody's login."""
+    if len(password) < 12:
+        raise RuntimeError("NGIS_FIRST_PASSWORD must have at least 12 characters")
+    with session_scope(unit_ids=None) as db:
+        if is_postgres():
+            db.execute(sql_text("SELECT pg_advisory_xact_lock(:k)"), {"k": SETUP_LOCK})
+        if db.scalar(select(m.User.id).limit(1)) is None:
+            fill(db, lambda _: password)
+
+
 def main() -> None:
     init_db()
-    creds: list[str] = []
     with session_scope(unit_ids=None) as db:
-        units: dict[str, m.Unit] = {u.code: u for u in db.scalars(select(m.Unit))}
-        for code, kind, name, name_hi, parent in TREE:
-            if code not in units:
-                u = m.Unit(code=code, kind=kind, name=name, name_hi=name_hi,
-                           parent_id=units[parent].id if parent else None)
-                db.add(u)
-                db.flush()
-                units[code] = u
-        for username, role, name, code in USERS:
-            if db.scalar(select(m.User).where(m.User.username == username)):
-                continue
-            pw = secrets.token_urlsafe(9)
-            db.add(m.User(username=username, role=role, name=name, unit_id=units[code].id,
-                          password_hash=hash_password(pw)))
-            creds.append(f"{username:18} {role:6} {pw}")
-        hls = units["HLS"]
-        if not db.scalar(select(m.Letter).where(m.Letter.unit_id == hls.id)):
-            for text in PRACTICE:
-                letter = m.Letter(unit_id=hls.id, source="typed")
-                db.add(letter)
-                db.flush()
-                apply_text(db, letter, text)
+        creds = fill(db, lambda _: secrets.token_urlsafe(9))
 
     if creds:
         path = API_DIR / "data" / "seed-credentials.txt"

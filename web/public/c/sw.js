@@ -4,7 +4,7 @@
       (Background Sync on Android Chrome; the page itself retries elsewhere). */
 importScripts("/c/q.js");
 
-var CACHE = "ngis-c-v1";
+var CACHE = "ngis-c-v2";
 var ASSETS = ["/c/", "/c/q.js", "/c/manifest.webmanifest", "/c/icon.svg", "/c/icon-192.png"];
 
 self.addEventListener("install", function (e) {

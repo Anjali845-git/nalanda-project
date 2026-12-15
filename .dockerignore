@@ -1,0 +1,13 @@
+# Only what the Dockerfile needs. Never local databases, secrets or logins.
+*
+!classifier.py
+!api/requirements.txt
+!api/ngis
+!api/sql
+!web
+web/node_modules
+web/dist
+web/.astro
+**/__pycache__
+**/.env*
+**/.DS_Store

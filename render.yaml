@@ -1,0 +1,30 @@
+# Free TEST site on Render: sample letters only. Steps: api/ONLINE.md
+services:
+  - type: web
+    name: ngis-test
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: phase-1-foundation
+    healthCheckPath: /api/health
+    envVars:
+      - key: NGIS_DATABASE_URL     # you paste this: Supabase "Session pooler" address
+        sync: false
+      - key: NGIS_JWT_SECRET
+        generateValue: true
+      - key: NGIS_FIRST_PASSWORD   # login password; read it on the Environment page
+        generateValue: true
+      - key: NGIS_DB_ROLE
+        value: ngis_app
+      - key: NGIS_DB_POOL
+        value: "5"
+      - key: PGSSLMODE
+        value: require
+      - key: NGIS_MEDIA_STORE
+        value: db
+      - key: NGIS_SECURE_COOKIES
+        value: "1"
+      - key: NGIS_CLIENT_IP_HEADER
+        value: cf-connecting-ip
+      - key: NGIS_TEST_SITE
+        value: "1"

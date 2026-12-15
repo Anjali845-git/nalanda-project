@@ -73,11 +73,19 @@ row-level security, so it cannot notice a policy that blocks real work.
 New tables are created on start, but there is no migration tool yet: changing an
 existing table's columns needs a manual `ALTER TABLE`.
 
+**Free test site, step by step: [ONLINE.md](ONLINE.md).**
+
 ## Production settings (env vars)
 
 | Var | Meaning |
 |---|---|
-| `NGIS_DATABASE_URL` | Postgres URL (Supabase, Mumbai region). Then apply `sql/rls.sql`, and connect as a non-superuser role. |
+| `NGIS_DATABASE_URL` | Postgres URL (Supabase, Mumbai region). `sql/rls.sql` is applied on every start. The API refuses to start as a user that bypasses row-level security. |
+| `NGIS_DB_ROLE=ngis_app` | For Supabase's standard `postgres` user: work as this plain role, in a private schema |
+| `NGIS_DB_POOL` | Connections per process (default 10, may double briefly) |
+| `NGIS_MEDIA_STORE=db` | Photos in the database, for hosts that wipe their disk |
+| `NGIS_CLIENT_IP_HEADER` | Header holding the visitor's address, if the host provides one |
+| `NGIS_FIRST_PASSWORD` | Fills an empty database with the pilot offices and logins |
+| `NGIS_TEST_SITE=1` | "Sample letters only" banner |
 | `NGIS_JWT_SECRET` | Long random string |
 | `GEMINI_API_KEY` | Paid-tier key (the free tier may use data for training) |
 | `NGIS_SECURE_COOKIES=1` | Behind HTTPS |

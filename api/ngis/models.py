@@ -15,7 +15,7 @@ import uuid
 from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import (JSON, Boolean, CheckConstraint, Date, DateTime, Float,
-                        ForeignKey, Index, Integer, String, Text, UniqueConstraint)
+                        ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
@@ -265,3 +265,11 @@ class Translation(Base):
     text: Mapped[str] = mapped_column(Text)
     complete: Mapped[bool] = mapped_column(Boolean, default=True)
     at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class Photo(Base):
+    """Letter photos, when NGIS_MEDIA_STORE=db."""
+    __tablename__ = "photos"
+    key: Mapped[str] = mapped_column(String(200), primary_key=True)
+    unit_id: Mapped[int] = mapped_column(ForeignKey("units.id"), index=True)
+    data: Mapped[bytes] = mapped_column(LargeBinary)

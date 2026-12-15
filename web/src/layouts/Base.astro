@@ -16,6 +16,7 @@ const { title, app = true } = Astro.props;
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Mukta:wght@400;500;600;700&display=swap" />
   </head>
   <body>
+    <p id="test-site" class="no-print hidden bg-madder px-4 py-2 text-center text-[15px] font-semibold text-[#FFF8EA]">परीक्षण साइट — असली पत्र या नाम न डालें · Test site: sample letters only</p>
     {app && (
       <header class="sticky top-0 z-30 border-b border-hair bg-parchment/90 backdrop-blur">
         <div class="mx-auto flex h-16 max-w-6xl items-center gap-4 px-4 sm:px-6">
@@ -44,6 +45,10 @@ const { title, app = true } = Astro.props;
     <main class="mx-auto max-w-6xl px-4 pb-24 pt-6 sm:px-6 sm:pt-8">
       <slot />
     </main>
+    <script>
+      fetch("/api/health").then((r) => r.json())
+        .then((h) => document.getElementById("test-site")!.classList.toggle("hidden", !h.test_site)).catch(() => {});
+    </script>
     {app && (
       <script>
         import { api, getMe } from "../lib/api";

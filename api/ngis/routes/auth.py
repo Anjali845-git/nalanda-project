@@ -17,14 +17,15 @@ from ..security import make_session_token, verify_password
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
-# Simple per-IP brake on password guessing (10 tries / 5 min). Per process —
+# Simple brake on password guessing: 10 tries / 5 min per address AND per
+# username, so changing (or faking) the address doesn't help. Per process —
 # put a shared limiter (e.g. at the proxy) in front when running many servers.
 _attempts: dict[str, deque] = defaultdict(deque)
 _WINDOW, _MAX = 300, 10
 
 
-def _rate_limit(ip: str) -> None:
-    q, now = _attempts[ip], time.monotonic()
+def _rate_limit(key: str) -> None:
+    q, now = _attempts[key], time.monotonic()
     while q and now - q[0] > _WINDOW:
         q.popleft()
     if len(q) >= _MAX:
@@ -49,7 +50,9 @@ def me_payload(p: Principal, db: Session) -> dict:
 @router.post("/login")
 def login(body: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
     ip = client_ip(request)
+    who = "user:" + body.username.strip().lower()[:64]
     _rate_limit(ip)
+    _rate_limit(who)
     user = db.scalar(select(m.User).where(func.lower(m.User.username) == body.username.strip().lower()))
     if not verify_password(body.password, user.password_hash if user else None) or not user.active:
         audit(db, "auth.login_failed", unit_id=user.unit_id if user else None,
@@ -62,6 +65,7 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
                         samesite="lax", secure=settings.secure_cookies,
                         max_age=settings.session_hours * 3600, path="/")
     _attempts.pop(ip, None)
+    _attempts.pop(who, None)
     return {"ok": True}
 
 
