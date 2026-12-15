@@ -38,6 +38,9 @@ def descendant_unit_ids(db: Session, root_id: int) -> list[int]:
 
 
 def get_db() -> Iterator[Session]:
+    """Always use as Depends(get_db, scope="function"): the commit then happens
+    BEFORE the reply is sent. FastAPI's default is after, which tells a phone
+    "saved" (and it deletes its copy) while the save can still fail."""
     db = SessionLocal()
     try:
         yield db
@@ -49,7 +52,7 @@ def get_db() -> Iterator[Session]:
         db.close()
 
 
-def current_principal(db: Session = Depends(get_db),
+def current_principal(db: Session = Depends(get_db, scope="function"),
                       ngis_session: str | None = Cookie(default=None)) -> Principal:
     uid = read_session_token(ngis_session) if ngis_session else None
     user = db.get(m.User, uid) if uid else None
@@ -69,7 +72,7 @@ def require_role(*roles: str):
     return dep
 
 
-def current_device(db: Session = Depends(get_db),
+def current_device(db: Session = Depends(get_db, scope="function"),
                    authorization: str | None = Header(default=None)) -> m.Device:
     token = (authorization or "").removeprefix("Bearer ").strip()
     dev = db.scalar(select(m.Device).where(m.Device.token_hash == digest(token))) if token else None

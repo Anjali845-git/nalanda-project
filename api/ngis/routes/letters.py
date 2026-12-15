@@ -99,7 +99,7 @@ def letter_out(l: m.Letter, full: bool = False) -> dict:
 @router.post("/capture", status_code=201)
 def capture_from_phone(file: UploadFile = File(...), client_uuid: str | None = Form(None),
                              captured_at: str | None = Form(None),
-                             dev: m.Device = Depends(current_device), db: Session = Depends(get_db)):
+                             dev: m.Device = Depends(current_device), db: Session = Depends(get_db, scope="function")):
     letter, created = _store_photo(db, unit_id=dev.unit_id, file=file, client_uuid=client_uuid,
                                          captured_at=captured_at, source="phone",
                                          device_id=dev.id, user_id=None)
@@ -109,7 +109,7 @@ def capture_from_phone(file: UploadFile = File(...), client_uuid: str | None = F
 @router.post("/letters/upload", status_code=201)
 def upload_from_desktop(file: UploadFile = File(...), client_uuid: str | None = Form(None),
                               office_id: int | None = Form(None),
-                              p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+                              p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     unit_id = office_id or p.user.unit_id
     ensure_visible(p, unit_id)
     letter, created = _store_photo(db, unit_id=unit_id, file=file, client_uuid=client_uuid,
@@ -124,7 +124,7 @@ class TypedIn(BaseModel):
 
 
 @router.post("/letters/typed", status_code=201)
-def typed_letter(body: TypedIn, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def typed_letter(body: TypedIn, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     unit_id = body.office_id or p.user.unit_id
     ensure_visible(p, unit_id)
     letter = m.Letter(unit_id=unit_id, source="typed", created_by=p.user.id)
@@ -142,7 +142,7 @@ def _scoped(p: Principal):
 
 
 @router.get("/summary")
-def summary(p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def summary(p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     today = m.ist_date()
     base = select(func.count()).select_from(m.Letter).where(m.Letter.unit_id.in_(p.unit_ids))
     open_ = base.where(m.Letter.status != "Resolved", m.Letter.state == "ready")
@@ -167,7 +167,7 @@ def list_letters(view: str = Query("today", pattern="^(today|open|overdue|needs_
                  q: str | None = Query(None, max_length=100),
                  category: str | None = None,
                  limit: int = Query(50, ge=1, le=200), before_id: int | None = None,
-                 p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+                 p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     today = m.ist_date()
     stmt = _scoped(p)
     open_ready = (m.Letter.status != "Resolved") & (m.Letter.state == "ready")
@@ -220,7 +220,7 @@ def current_translation(db: Session, letter: m.Letter, lang: str | None = None) 
 
 
 @router.get("/letters/{letter_id}")
-def get_letter(letter_id: int, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def get_letter(letter_id: int, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     letter = _get_visible(db, p, letter_id)
     history = db.scalars(select(m.Correction).where(m.Correction.letter_id == letter.id)
                          .order_by(m.Correction.at.desc()).limit(50)).all()
@@ -234,7 +234,7 @@ def get_letter(letter_id: int, p: Principal = Depends(current_principal), db: Se
 
 
 @router.get("/letters/{letter_id}/image")
-def letter_image(letter_id: int, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def letter_image(letter_id: int, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     letter = _get_visible(db, p, letter_id)
     if not letter.image_key:
         raise HTTPException(404, "No photo")
@@ -256,7 +256,7 @@ class LetterPatch(BaseModel):
 
 @router.patch("/letters/{letter_id}")
 def update_letter(letter_id: int, body: LetterPatch, p: Principal = Depends(current_principal),
-                  db: Session = Depends(get_db)):
+                  db: Session = Depends(get_db, scope="function")):
     letter = _get_visible(db, p, letter_id)
     if letter.erased_at:
         raise HTTPException(409, "This case's personal data was erased under the retention policy")
@@ -310,7 +310,7 @@ def update_letter(letter_id: int, body: LetterPatch, p: Principal = Depends(curr
 
 
 @router.post("/letters/{letter_id}/confirm")
-def confirm_sorting(letter_id: int, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def confirm_sorting(letter_id: int, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     """'Yes, the AI got it right' — clears the review flag; also a training signal."""
     letter = _get_visible(db, p, letter_id)
     letter.needs_review = False

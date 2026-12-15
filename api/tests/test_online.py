@@ -11,7 +11,7 @@ from ngis.database import Base, engine, init_db, session_scope
 from ngis.main import app
 from ngis.storage import DbStorage
 
-from .conftest import PASSWORD, jpeg_bytes
+from .conftest import jpeg_bytes, login
 
 
 def test_first_start_fills_an_empty_database_once():
@@ -19,9 +19,9 @@ def test_first_start_fills_an_empty_database_once():
     init_db()
     seed.first_start("first-password-123")
     seed.first_start("another-password-456")          # later change: no effect on existing logins
-    login = lambda pw: TestClient(app).post("/api/auth/login", json={"username": "sdo.hilsa", "password": pw})  # noqa: E731
-    assert login("first-password-123").status_code == 200
-    assert login("another-password-456").status_code == 401
+    try_login = lambda pw: TestClient(app).post("/api/auth/login", json={"username": "sdo.hilsa", "password": pw})  # noqa: E731
+    assert try_login("first-password-123").status_code == 200
+    assert try_login("another-password-456").status_code == 401
     with session_scope() as db:
         assert len(db.scalars(select(m.Letter)).all()) == len(seed.PRACTICE)
 
@@ -51,3 +51,27 @@ def test_photos_can_live_in_the_database():
         store.delete(db, key)
     with session_scope() as db, pytest.raises(FileNotFoundError):
         store.get(db, key)
+
+
+def test_phone_is_told_saved_only_after_the_database_saved(monkeypatch):
+    """The phone deletes its copy on success, so a failed save must never
+    look like one."""
+    from sqlalchemy.orm import Session
+
+    from .test_api import link_phone
+    linked = link_phone(login("clerk.hilsa"))
+    phone = TestClient(app, raise_server_exceptions=False, headers=linked.headers)
+
+    def broken(self):
+        raise RuntimeError("database went away")
+    monkeypatch.setattr(Session, "commit", broken)
+    r = phone.post("/api/capture", files={"file": ("a.jpg", jpeg_bytes(), "image/jpeg")})
+    assert r.status_code == 500
+
+
+def test_every_route_commits_before_replying():
+    from pathlib import Path
+
+    import ngis
+    for f in Path(ngis.__file__).parent.rglob("*.py"):
+        assert "Depends(get_db)" not in f.read_text(), f"{f.name}: use Depends(get_db, scope=\"function\")"

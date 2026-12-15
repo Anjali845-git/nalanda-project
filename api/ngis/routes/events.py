@@ -43,7 +43,7 @@ def _fetch(unit_ids: list[int], after: int) -> list[tuple[int, str, int | None]]
 
 @router.get("/events")
 async def events(request: Request, p: Principal = Depends(current_principal),
-                 db: Session = Depends(get_db),
+                 db: Session = Depends(get_db, scope="function"),
                  last_event_id: str | None = Header(default=None)):
     unit_ids = list(p.unit_ids)
     # This response stays open for hours. Hand the login-check connection back

@@ -35,7 +35,7 @@ class ClaimIn(BaseModel):
 
 @router.post("/pair")
 def start_pairing(body: PairIn, p: Principal = Depends(current_principal),
-                  db: Session = Depends(get_db)):
+                  db: Session = Depends(get_db, scope="function")):
     office_id = body.office_id or p.user.unit_id
     ensure_visible(p, office_id)
     # 128 bits is ample for a single-use code that dies in 15 minutes, and a
@@ -49,7 +49,7 @@ def start_pairing(body: PairIn, p: Principal = Depends(current_principal),
 
 
 @router.post("/claim")
-def claim(body: ClaimIn, db: Session = Depends(get_db)):
+def claim(body: ClaimIn, db: Session = Depends(get_db, scope="function")):
     pairing = db.scalar(select(m.Pairing).where(m.Pairing.code_hash == digest(body.code)))
     if not pairing or pairing.used_at or pairing.expires_at < m.utcnow():
         raise HTTPException(400, "This QR has expired. Ask for a new one on the computer.")
@@ -73,14 +73,14 @@ def claim(body: ClaimIn, db: Session = Depends(get_db)):
 
 
 @router.get("/whoami")
-def device_whoami(dev: m.Device = Depends(current_device), db: Session = Depends(get_db)):
+def device_whoami(dev: m.Device = Depends(current_device), db: Session = Depends(get_db, scope="function")):
     unit = db.get(m.Unit, dev.unit_id)
     return {"device_id": dev.id, "label": dev.label,
             "office": {"name": unit.name, "name_hi": unit.name_hi, "code": unit.code}}
 
 
 @router.get("")
-def list_devices(p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def list_devices(p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     rows = db.scalars(select(m.Device).where(m.Device.unit_id.in_(p.unit_ids),
                                              m.Device.revoked_at.is_(None))
                       .order_by(m.Device.created_at.desc()))
@@ -89,7 +89,7 @@ def list_devices(p: Principal = Depends(current_principal), db: Session = Depend
 
 
 @router.post("/{device_id}/revoke")
-def revoke(device_id: int, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def revoke(device_id: int, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     dev = db.get(m.Device, device_id)
     if not dev:
         raise HTTPException(404, "Not found")

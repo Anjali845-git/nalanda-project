@@ -44,13 +44,13 @@ def _officer(o: m.Officer) -> dict:
 
 
 @router.get("/officers")
-def officers(p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def officers(p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     return [_officer(o) for o in db.scalars(select(m.Officer).where(
         m.Officer.unit_id.in_(p.unit_ids), m.Officer.active.is_(True)).order_by(m.Officer.category, m.Officer.name))]
 
 
 @router.post("/officers", status_code=201)
-def add_officer(body: OfficerIn, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def add_officer(body: OfficerIn, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     unit_id = body.office_id or p.user.unit_id
     ensure_visible(p, unit_id)
     if body.category not in CATEGORIES:
@@ -70,7 +70,7 @@ def add_officer(body: OfficerIn, p: Principal = Depends(current_principal), db: 
 
 
 @router.post("/officers/{officer_id}/remove")
-def remove_officer(officer_id: int, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def remove_officer(officer_id: int, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     o = db.get(m.Officer, officer_id)
     if not o:
         raise HTTPException(404, "Not found")
@@ -113,7 +113,7 @@ def _forwarding_text(l: m.Letter, unit: m.Unit, o: m.Officer | None, lang: str,
 
 @router.get("/letters/{letter_id}/forwarding")
 def forwarding(letter_id: int, lang: str = Query("hi", pattern="^(hi|en)$"), officer_id: int | None = None,
-               p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+               p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     l = _get_visible(db, p, letter_id)
     if l.state != "ready" or l.erased_at:
         raise HTTPException(409, "यह पत्र अभी तैयार नहीं है · This letter isn't ready")
@@ -133,7 +133,7 @@ class TranslateIn(BaseModel):
 
 @router.post("/letters/{letter_id}/translate")
 def translate_letter(letter_id: int, body: TranslateIn, p: Principal = Depends(current_principal),
-                     db: Session = Depends(get_db)):
+                     db: Session = Depends(get_db, scope="function")):
     l = _get_visible(db, p, letter_id)
     if l.state != "ready" or l.erased_at or not l.transcription:
         raise HTTPException(409, "यह पत्र अभी तैयार नहीं है · This letter isn't ready")
@@ -171,7 +171,7 @@ class ContactIn(BaseModel):
 
 @router.post("/letters/{letter_id}/contacts", status_code=201)
 def log_contact(letter_id: int, body: ContactIn, p: Principal = Depends(current_principal),
-                db: Session = Depends(get_db)):
+                db: Session = Depends(get_db, scope="function")):
     l = _get_visible(db, p, letter_id)
     if body.officer_id:
         o = db.get(m.Officer, body.officer_id)
@@ -184,7 +184,7 @@ def log_contact(letter_id: int, body: ContactIn, p: Principal = Depends(current_
 
 
 @router.get("/letters/{letter_id}/contacts")
-def contacts(letter_id: int, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def contacts(letter_id: int, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     l = _get_visible(db, p, letter_id)
     rows = db.execute(select(m.Contact, m.Officer.name, m.User.name)
                       .outerjoin(m.Officer, m.Officer.id == m.Contact.officer_id)
@@ -205,7 +205,7 @@ def _group(db: Session, letter_id: int) -> set[int]:
 
 
 @router.get("/letters/{letter_id}/related")
-def related(letter_id: int, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def related(letter_id: int, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     """`linked`: confirmed same problem. `suggested`: looks the same."""
     l = _get_visible(db, p, letter_id)
     group = _group(db, l.id) - {l.id}
@@ -229,7 +229,7 @@ class LinkIn(BaseModel):
 
 
 @router.post("/letters/{letter_id}/link")
-def link(letter_id: int, body: LinkIn, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def link(letter_id: int, body: LinkIn, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     a, b = _get_visible(db, p, letter_id), _get_visible(db, p, body.other_id)
     if a.unit_id != b.unit_id or a.id == b.id:
         raise HTTPException(422, "Can't link these two letters")
@@ -251,7 +251,7 @@ def link(letter_id: int, body: LinkIn, p: Principal = Depends(current_principal)
 
 
 @router.post("/letters/{letter_id}/unlink")
-def unlink(letter_id: int, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def unlink(letter_id: int, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     l = _get_visible(db, p, letter_id)
     rest = _group(db, l.id) - {l.id}
     row = db.get(m.IssueLink, l.id)
@@ -273,7 +273,7 @@ def unlink(letter_id: int, p: Principal = Depends(current_principal), db: Sessio
 # ---------------------------------------------------------------- search, quality
 @router.get("/search")
 def search(q: str = Query(min_length=2, max_length=200), p: Principal = Depends(current_principal),
-           db: Session = Depends(get_db)):
+           db: Session = Depends(get_db, scope="function")):
     """Search by meaning over the newest letters. Exact name / case-number
     search stays in GET /letters?q=."""
     # Compare on the text alone; load whole letters only for the results.
@@ -291,7 +291,7 @@ def search(q: str = Query(min_length=2, max_length=200), p: Principal = Depends(
 
 
 @router.get("/accuracy")
-def accuracy(p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def accuracy(p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     return learn.accuracy(db, p.unit_ids)
 
 
@@ -303,14 +303,14 @@ class FlagIn(BaseModel):
 
 
 @router.get("/features")
-def get_features(office_id: int | None = None, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def get_features(office_id: int | None = None, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     unit_id = office_id or p.user.unit_id
     ensure_visible(p, unit_id)
     return features.for_unit(db, unit_id)
 
 
 @router.post("/features")
-def set_feature(body: FlagIn, p: Principal = Depends(require_role("admin", "sdo")), db: Session = Depends(get_db)):
+def set_feature(body: FlagIn, p: Principal = Depends(require_role("admin", "sdo")), db: Session = Depends(get_db, scope="function")):
     unit_id = body.office_id or p.user.unit_id
     ensure_visible(p, unit_id)
     if body.key not in features.DEFAULTS:

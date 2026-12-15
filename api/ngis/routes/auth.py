@@ -48,7 +48,7 @@ def me_payload(p: Principal, db: Session) -> dict:
 
 
 @router.post("/login")
-def login(body: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
+def login(body: LoginIn, request: Request, response: Response, db: Session = Depends(get_db, scope="function")):
     ip = client_ip(request)
     who = "user:" + body.username.strip().lower()[:64]
     _rate_limit(ip)
@@ -76,5 +76,5 @@ def logout(response: Response):
 
 
 @router.get("/me")
-def me(p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def me(p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     return me_payload(p, db)

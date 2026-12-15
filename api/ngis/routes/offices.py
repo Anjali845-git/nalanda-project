@@ -39,7 +39,7 @@ def _user_out(u: m.User) -> dict:
 
 
 @router.get("/offices")
-def list_offices(p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+def list_offices(p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     rows = db.scalars(select(m.Unit).where(m.Unit.id.in_(p.unit_ids)).order_by(m.Unit.name))
     return [{"id": u.id, "name": u.name, "name_hi": u.name_hi, "kind": u.kind,
              "code": u.code, "parent_id": u.parent_id} for u in rows]
@@ -47,7 +47,7 @@ def list_offices(p: Principal = Depends(current_principal), db: Session = Depend
 
 @router.post("/offices", status_code=201)
 def create_office(body: OfficeIn, p: Principal = Depends(require_role("admin")),
-                  db: Session = Depends(get_db)):
+                  db: Session = Depends(get_db, scope="function")):
     parent_id = body.parent_id or p.user.unit_id
     ensure_visible(p, parent_id)
     code = body.code.strip().upper()
@@ -64,14 +64,14 @@ def create_office(body: OfficeIn, p: Principal = Depends(require_role("admin")),
 
 
 @router.get("/users")
-def list_users(p: Principal = Depends(require_role("admin", "sdo")), db: Session = Depends(get_db)):
+def list_users(p: Principal = Depends(require_role("admin", "sdo")), db: Session = Depends(get_db, scope="function")):
     rows = db.scalars(select(m.User).where(m.User.unit_id.in_(p.unit_ids)).order_by(m.User.role, m.User.name))
     return [_user_out(u) for u in rows]
 
 
 @router.post("/users", status_code=201)
 def create_user(body: UserIn, p: Principal = Depends(require_role("admin", "sdo")),
-                db: Session = Depends(get_db)):
+                db: Session = Depends(get_db, scope="function")):
     office_id = body.office_id or p.user.unit_id
     ensure_visible(p, office_id)
     # SDOs may only add clerks to their own office; admins may add SDOs/clerks.
@@ -94,7 +94,7 @@ def create_user(body: UserIn, p: Principal = Depends(require_role("admin", "sdo"
 
 @router.post("/users/{user_id}/deactivate")
 def deactivate_user(user_id: int, p: Principal = Depends(require_role("admin", "sdo")),
-                    db: Session = Depends(get_db)):
+                    db: Session = Depends(get_db, scope="function")):
     u = db.get(m.User, user_id)
     if not u:
         raise HTTPException(404, "Not found")
