@@ -1,11 +1,14 @@
 import streamlit as st
+import streamlit.components.v1 as components
 from streamlit_option_menu import option_menu
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import numpy as np
+import os
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from PIL import Image
 import json
 import io
@@ -13,6 +16,35 @@ import time
 import warnings
 import html as _html  # ← for safe escaping of dynamic values into HTML
 from splash import render_splash, corner_svg_static, fish_svg_static
+
+# Every reader of this register sits in one district of Bihar. datetime.now()
+# is the host machine's local clock (arbitrary on a cloud host), so all
+# operator-facing timestamps go through IST explicitly. India has no DST.
+_IST = ZoneInfo("Asia/Kolkata")
+
+
+def now_ist() -> datetime:
+    """Current wall-clock time in IST, for display."""
+    return datetime.now(_IST)
+
+
+def _resolved_gemini_key() -> str:
+    """Gemini API key, supplied server-side — never entered in the UI.
+
+    Order: Streamlit secrets [gemini].api_key, then the GEMINI_API_KEY env var.
+    Returns "" when unset, which cleanly disables OCR.
+    """
+    try:
+        key = (st.secrets.get("gemini", {}) or {}).get("api_key", "")
+    except Exception:
+        key = ""  # no secrets.toml at all
+    return (key or os.getenv("GEMINI_API_KEY") or "").strip()
+
+
+# User-facing label for the OCR/AI engine. The specific model is an internal
+# implementation detail (see _GEMINI_CHAIN) and is deliberately not surfaced —
+# the app presents it generically as choosing the best available model.
+MODEL_LABEL = "Using the best available model for the task…"
 
 # ══════════════════════════════════════════════════════════════════════
 # HEIC SUPPORT
@@ -94,7 +126,7 @@ def open_image_safe(raw_bytes: bytes, filename: str = "") -> tuple:
 # LOCAL IMPORTS
 # ══════════════════════════════════════════════════════════════════════
 from real_data import get_blocks_df, HILSA_STATS, BLOCK_CENSUS, JJM_COVERAGE, MGNREGA_DATA
-from classifier import classify_complaint, SCHEMA
+from classifier import classify_complaint, SCHEMA, get_all_categories, BLOCK_MAPPING
 from image_loader import hero_css_bg
 import db
 
@@ -126,8 +158,21 @@ if not st.session_state.get("entered", False):
 # ══════════════════════════════════════════════════════════════════════
 # GEMINI
 # ══════════════════════════════════════════════════════════════════════
-_GEMINI_CHAIN = ["gemini-2.5-flash","gemini-2.0-flash","gemini-2.0-flash-lite","gemini-1.5-pro"]
-_RETRY_ERRORS = ("404","not found","deprecated","unavailable","429","quota","exceeded","resource_exhausted")
+_GEMINI_CHAIN = [
+    "gemini-2.0-flash",        # primary — stable, fast, free-tier
+    "gemini-2.0-flash-lite",   # lighter fallback
+    "gemini-1.5-flash",        # proven stable fallback
+    "gemini-2.5-flash",        # may be preview-gated; try last
+    "gemini-flash-latest",     # alias
+    "gemini-flash-lite-latest",# alias
+]
+# ── Clear any stale model name persisted in session state from a previous run.
+# gemini-1.5-pro and gemini-2.5-flash-* are discontinued / not on v1beta.
+_STALE_MODELS = {"gemini-1.5-pro", "gemini-pro", "gemini-pro-vision"}
+if st.session_state.get("_gemini_active") in _STALE_MODELS:
+    del st.session_state["_gemini_active"]
+
+_RETRY_ERRORS = ("404","not found","deprecated","unavailable","429","quota","exceeded","resource_exhausted","503","500","overloaded")
 _SKIP_ERRORS  = ("permission_denied","invalid_api_key","api_key_invalid","auth","invalid argument")
 
 def _is_retryable(err_str):
@@ -147,7 +192,7 @@ def init_gemini(api_key):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             client = _gai.Client(api_key=key)
-        active = _GEMINI_CHAIN[1]
+        active = _GEMINI_CHAIN[0]
         try:
             available = [m.name.split("/")[-1] for m in client.models.list()
                          if "generateContent" in (m.supported_actions or [])]
@@ -162,35 +207,55 @@ def init_gemini(api_key):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             _old.configure(api_key=key)
-        st.session_state["_gemini_active"] = _GEMINI_CHAIN[1]
+        st.session_state["_gemini_active"] = _GEMINI_CHAIN[0]
         return _old, "legacy"
     except Exception: return None, None
 
-def run_gemini_ocr(client_tuple, image_bytes):
-    client, sdk_type = (client_tuple if isinstance(client_tuple, tuple) else (client_tuple, "legacy"))
-    active_model = st.session_state.get("_gemini_active", _GEMINI_CHAIN[1])
-    try:
-        img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-        buf = io.BytesIO(); img.save(buf, format="JPEG", quality=90)
-        jpeg_bytes = buf.getvalue()
-    except Exception as e: return {"error": f"Image preprocessing failed: {e}"}
-
-    prompt = """You are an OCR assistant for Bihar government district administration.
-Read this handwritten Hindi grievance letter EXACTLY as written.
+# ── Prompts ────────────────────────────────────────────────────────
+# OCR is now transcription-only: one page in, raw text out. Field
+# extraction (name/category/…) happens once over the COMBINED text of all
+# pages in gemini_extract_fields — so a multi-page letter yields one
+# coherent record instead of N conflicting per-page guesses.
+_OCR_PROMPT = """You are an OCR assistant for Bihar government district administration.
+Read this grievance letter PAGE exactly as written.
 STRICT RULES:
-1. Transcribe ONLY what is actually written. Do NOT infer or add information.
+1. Transcribe ONLY what is actually written. Do NOT infer, translate, or add information.
 2. If a word is unclear write [अस्पष्ट] rather than guessing.
-3. Preserve original Hindi text exactly.
-Return ONLY a valid JSON object — no markdown, no backticks:
-{
-  "transcription": "Complete Hindi text exactly as written",
-  "complainant_name": "Name of person who signed (or Unknown)",
-  "village": "Village/Gram name mentioned (or Unknown)",
-  "block": "Block/Thana/Panchayat mentioned (or Unknown)",
-  "date_filed": "Date written in letter (or Unknown)",
-  "issue_summary": "One sentence summary of core problem in English"
-}"""
+3. Preserve the original script exactly — Devanagari stays Devanagari; romanised Hindi / Hinglish / English stay as written.
+Return ONLY the plain transcription text of this page — no JSON, no markdown, no backticks, no commentary."""
 
+_EXTRACT_PROMPT_TMPL = """You are a grievance-intake assistant for the Bihar district administration (Janata Darbar).
+The TEXT below is one citizen grievance (it may span several pages). It can be in Hindi (Devanagari), English, or romanised Hindi / Hinglish — e.g. "humare gaon me handpump 2 mahine se kharab hai". Understand all of these.
+
+Extract these fields and return ONLY a valid JSON object — no markdown, no backticks:
+{{
+  "complainant_name": "Full name of the person filing the grievance (or Unknown)",
+  "village": "Village / Gram name mentioned (or Unknown)",
+  "block": "Block / Prakhand / Thana / Panchayat mentioned (or Unknown)",
+  "date_filed": "Any date written in the letter, kept as written (or Unknown)",
+  "issue_summary": "One clear English sentence summarising the core problem",
+  "category": "EXACTLY one of: {cats}",
+  "priority": "High, Medium, or Low (High only for danger / health-critical / long-pending emergencies)"
+}}
+
+RULES:
+- "category" MUST be copied verbatim from the list above. If nothing fits, use "Other / Anya".
+- Never invent facts. Use "Unknown" whenever the text does not state something.
+
+TEXT:
+\"\"\"
+{text}
+\"\"\""""
+
+
+def _gemini_generate(client_tuple, prompt, image_jpeg=None):
+    """Run one prompt (optionally with one JPEG image) through the Gemini
+    model fallback chain. Returns (raw_text, error_str) — exactly one is
+    non-None. Shared by run_gemini_ocr (image) and gemini_extract_fields
+    (text), and handles both the new google.genai and legacy
+    google.generativeai SDKs."""
+    client, sdk_type = (client_tuple if isinstance(client_tuple, tuple) else (client_tuple, "legacy"))
+    active_model = st.session_state.get("_gemini_active", _GEMINI_CHAIN[0])
     models_to_try = [active_model] + [m for m in _GEMINI_CHAIN if m != active_model]
     _last_err = None; quota_hit = False
 
@@ -199,46 +264,281 @@ Return ONLY a valid JSON object — no markdown, no backticks:
             from google.genai import types as _types
         except ImportError:
             from google import genai as _gai_mod; _types = _gai_mod.types
-        image_part = _types.Part.from_bytes(data=jpeg_bytes, mime_type="image/jpeg")
+        contents = [prompt]
+        if image_jpeg is not None:
+            contents.append(_types.Part.from_bytes(data=image_jpeg, mime_type="image/jpeg"))
         for model_name in models_to_try:
             try:
-                response = client.models.generate_content(model=model_name, contents=[prompt, image_part])
-                raw = response.text.strip().replace("```json","").replace("```","").strip()
-                try: return json.loads(raw)
-                except json.JSONDecodeError:
-                    return {"transcription":response.text,"complainant_name":"Unknown","village":"Unknown",
-                            "block":"Unknown","date_filed":datetime.now().strftime("%Y-%m-%d"),
-                            "issue_summary":"Could not parse JSON"}
+                response = client.models.generate_content(model=model_name, contents=contents)
+                return response.text.strip(), None
             except Exception as _e:
                 _s = str(_e); _last_err = _s
                 if _is_quota(_s): quota_hit = True; time.sleep(5); continue
                 if _is_retryable(_s): continue
-                return {"error": f"Fatal Gemini error: {_s}"}
+                return None, f"Fatal model error: {_s}"
         if quota_hit:
-            return {"error": "🚫 Gemini free-tier quota exhausted.\n\nFix: Generate a new API key at https://aistudio.google.com/apikey\n\nLast error: " + str(_last_err)}
-        return {"error": f"All models exhausted. Last error: {_last_err}"}
+            return None, "🚫 Model free-tier quota exhausted.\n\nFix: Generate a new API key at https://aistudio.google.com/apikey\n\nLast error: " + str(_last_err)
+        return None, f"All models exhausted. Last error: {_last_err}"
 
     import google.generativeai as _old_genai
+    img_obj = None
+    if image_jpeg is not None:
+        try:
+            img_obj = Image.open(io.BytesIO(image_jpeg)).convert("RGB")
+        except Exception as e:
+            return None, f"Image preprocessing failed: {e}"
     for model_name in models_to_try:
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
                 m = _old_genai.GenerativeModel(model_name)
-                response = m.generate_content([prompt, img])
-            raw = response.text.strip().replace("```json","").replace("```","").strip()
-            try: return json.loads(raw)
-            except json.JSONDecodeError:
-                return {"transcription":response.text,"complainant_name":"Unknown","village":"Unknown",
-                        "block":"Unknown","date_filed":datetime.now().strftime("%Y-%m-%d"),
-                        "issue_summary":"Could not parse JSON"}
+                content = [prompt, img_obj] if img_obj is not None else prompt
+                response = m.generate_content(content)
+            return response.text.strip(), None
         except Exception as _e:
             _s = str(_e); _last_err = _s
             if _is_quota(_s): quota_hit = True; time.sleep(5); continue
             if _is_retryable(_s): continue
-            return {"error": f"Fatal Gemini error: {_s}"}
+            return None, f"Fatal model error: {_s}"
     if quota_hit:
-        return {"error": "🚫 Quota exhausted.\n\nGet new key: https://aistudio.google.com/apikey\n\nLast error: " + str(_last_err)}
-    return {"error": f"All models exhausted. Last: {_last_err}"}
+        return None, "🚫 Quota exhausted.\n\nGet new key: https://aistudio.google.com/apikey\n\nLast error: " + str(_last_err)
+    return None, f"All models exhausted. Last: {_last_err}"
+
+
+def run_gemini_ocr(client_tuple, image_bytes):
+    """One image / page → plain transcription. Returns
+    {"transcription": ...} on success or {"error": ...}."""
+    try:
+        img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+        buf = io.BytesIO(); img.save(buf, format="JPEG", quality=90)
+        jpeg_bytes = buf.getvalue()
+    except Exception as e:
+        return {"error": f"Image preprocessing failed: {e}"}
+    raw, err = _gemini_generate(client_tuple, _OCR_PROMPT, image_jpeg=jpeg_bytes)
+    if err:
+        return {"error": err}
+    return {"transcription": raw}
+
+
+def gemini_extract_fields(client_tuple, text):
+    """Combined transcription / typed Hinglish text → structured fields
+    (name, village, block, date, summary, category, priority). Returns the
+    parsed dict, or {"error": ...} on API failure. On unparseable output it
+    returns empty fields so the caller falls back to classify_complaint."""
+    prompt = _EXTRACT_PROMPT_TMPL.format(cats=", ".join(get_all_categories()), text=text)
+    raw, err = _gemini_generate(client_tuple, prompt)
+    if err:
+        return {"error": err}
+    cleaned = raw.replace("```json", "").replace("```", "").strip()
+    try:
+        return json.loads(cleaned)
+    except json.JSONDecodeError:
+        return {"complainant_name": "Unknown", "village": "Unknown", "block": "Unknown",
+                "date_filed": "Unknown", "issue_summary": "", "category": "", "priority": ""}
+
+
+def build_classification(combined_text, gemini_fields=None):
+    """Baseline rule-based classification (also the source of routing
+    metadata — department, jurisdiction, schemes), with any Gemini-provided
+    fields overlaid on top. When Gemini supplies a valid category, the
+    department/icon/jurisdiction/schemes are re-derived from SCHEMA so
+    routing always matches the chosen category. Falls back cleanly to the
+    keyword classifier when there are no Gemini fields (no key / failure)."""
+    clf = classify_complaint(combined_text or "")
+    if not gemini_fields or "error" in gemini_fields:
+        return clf
+
+    for field in ("complainant_name", "village", "block", "date_filed"):
+        val = str(gemini_fields.get(field, "") or "").strip()
+        if val and val.lower() != "unknown":
+            clf[field] = val
+
+    pri = str(gemini_fields.get("priority", "") or "").strip().capitalize()
+    if pri in ("High", "Medium", "Low"):
+        clf["priority"] = pri
+
+    summary = str(gemini_fields.get("issue_summary", "") or "").strip()
+    if summary:
+        clf["issue_summary"] = summary
+
+    cat = str(gemini_fields.get("category", "") or "").strip()
+    if cat in SCHEMA:
+        meta = SCHEMA[cat]
+        clf["category"]        = cat
+        clf["icon"]            = meta["icon"]
+        clf["department"]      = meta["department"]
+        clf["jurisdiction"]    = meta["jurisdiction"]
+        clf["central_schemes"] = meta["central_schemes"]
+        clf["bihar_schemes"]   = meta["bihar_schemes"]
+        # Gemini made a considered choice over the full text — reflect that
+        # rather than the keyword score, which was for a different category.
+        clf["confidence"] = max(float(clf.get("confidence", 0.0) or 0.0), 0.9)
+    return clf
+
+
+# ══════════════════════════════════════════════════════════════════════
+# FORWARDING LETTER  (SDM → department official)
+# ══════════════════════════════════════════════════════════════════════
+def _letter_fields(detail):
+    """Pull the fields a forwarding letter needs from a load_case_detail row."""
+    _rel = str(detail.get("guardian_relation") or "").strip()
+    _gname = str(detail.get("guardian_name") or "").strip()
+    guardian = f"{_rel}: {_gname}" if (_rel and _gname) else (_gname or "")
+    return {
+        "case_no": str(detail.get("case_no") or "—"),
+        "name":    str(detail.get("complainant_name") or "अज्ञात / Unknown"),
+        "guardian": guardian,
+        "contact": str(detail.get("contact_number") or "").strip(),
+        "village": str(detail.get("village") or "—"),
+        "block":   str(detail.get("block") or "—"),
+        "category": str(detail.get("category") or "Other / Anya"),
+        "filed_on": str(detail.get("filed_on") or "—"),
+        "summary": (str(detail.get("summary") or "").strip()
+                    or str(detail.get("transcription") or "").strip()[:600] or "—"),
+    }
+
+
+def _template_letter(detail, office, officer):
+    """Offline formal forwarding letter — works with no Gemini key / on failure."""
+    f = _letter_fields(detail)
+    today = now_ist().strftime("%d/%m/%Y")
+    _guardian_line = f"    {f['guardian']}\n" if f['guardian'] else ""
+    _contact_line = f"    संपर्क / Contact: {f['contact']}\n" if f['contact'] else ""
+    return f"""अनुमंडल कार्यालय, हिलसा (नालंदा) — बिहार सरकार
+Office of the Sub-Divisional Magistrate, Hilsa (Nalanda) — Government of Bihar
+
+पत्रांक / Ref: {f['case_no']}                         दिनांक / Date: {today}
+
+सेवा में / To,
+    {officer}
+    {office}
+
+विषय / Subject: शिकायत {f['case_no']} का निष्पादन — {f['category']}
+                Redressal of grievance {f['case_no']} — {f['category']}
+
+महोदय / Sir,
+
+    उपर्युक्त विषय के संबंध में श्री/श्रीमती {f['name']} (ग्राम {f['village']}, प्रखंड
+{f['block']}) द्वारा दिनांक {f['filed_on']} को दर्ज शिकायत आपके कार्यालय को
+आवश्यक कार्रवाई हेतु अग्रेषित की जाती है।
+{_guardian_line}{_contact_line}
+शिकायत का सारांश / Summary of grievance:
+    {f['summary']}
+
+    कृपया इस प्रकरण में नियमानुसार समयबद्ध कार्रवाई सुनिश्चित करें एवं की गई
+कार्रवाई से इस कार्यालय को अवगत कराएं।
+    You are requested to take time-bound action as per rules and to apprise
+    this office of the action taken.
+
+                                                भवदीय / Yours faithfully,
+                                                अनुमंडल पदाधिकारी, हिलसा
+                                                Sub-Divisional Magistrate, Hilsa
+"""
+
+
+def gemini_draft_letter(client_tuple, detail, office, officer):
+    """AI-drafted bilingual forwarding letter. Returns text, or None on
+    failure so the caller can fall back to _template_letter."""
+    f = _letter_fields(detail)
+    prompt = f"""You are the office of the Sub-Divisional Magistrate (SDM), Hilsa, Nalanda, Bihar.
+Draft a formal government FORWARDING LETTER from the SDM to the department official below, forwarding a citizen grievance for time-bound redressal.
+
+Write it BILINGUAL — each section in Hindi (Devanagari) followed by its English equivalent. Use the standard Indian government letter format: office header, Ref/Date, To (officer + office), Subject, salutation, body of 2-3 short paragraphs (including the grievance summary), a request for time-bound action and a report back, and a "Yours faithfully / SDM, Hilsa" close. Do NOT invent facts beyond those given. Return ONLY the letter text — no markdown, no backticks, no commentary.
+
+Case no: {f['case_no']}
+Complainant: {f['name']}{(chr(10) + "Guardian: " + f['guardian']) if f['guardian'] else ""}{(chr(10) + "Contact: " + f['contact']) if f['contact'] else ""}
+Village / Block: {f['village']} / {f['block']}
+Category: {f['category']}
+Date filed: {f['filed_on']}
+Addressed to: {officer}, {office}
+Grievance summary: {f['summary']}"""
+    raw, err = _gemini_generate(client_tuple, prompt)
+    if err or not raw:
+        return None
+    return raw.strip()
+
+
+def _copy_button(text, key, label="📋 पत्र कॉपी करें · Copy letter"):
+    """Parchment-styled clipboard button. Copies `text` (as embedded at render
+    time = the current edited letter) using a hidden textarea + execCommand, which
+    works inside Streamlit's component iframe where navigator.clipboard is often
+    blocked. `key` keeps the component id unique when rendered inside a loop."""
+    # json.dumps escapes quotes but NOT "</", so a literal </script> in the
+    # letter text would close this inline <script> early and inject markup.
+    # Neutralise the closing-tag sequence (valid JS, same string value).
+    payload   = json.dumps(text or "").replace("</", "<\\/")
+    label_js  = json.dumps(label).replace("</", "<\\/")
+    btn_id    = f"cb_{key}"
+    components.html(f"""
+      <button id="{btn_id}" style="width:100%;padding:9px 14px;cursor:pointer;
+          font-family:'Fira Code','Noto Sans Devanagari',monospace;font-size:13px;
+          font-weight:600;color:#2C4B8F;background:#FBF3E0;
+          border:1.5px solid #2C4B8F;border-radius:7px;letter-spacing:.2px;">
+        {_html.escape(label)}
+      </button>
+      <script>
+        (function() {{
+          const t = {payload};
+          const b = document.getElementById("{btn_id}");
+          b.onclick = function() {{
+            const ta = document.createElement('textarea');
+            ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0';
+            document.body.appendChild(ta); ta.focus(); ta.select();
+            try {{ document.execCommand('copy'); }} catch (e) {{}}
+            document.body.removeChild(ta);
+            b.textContent = 'Copied ✓';
+            setTimeout(function() {{ b.textContent = {label_js}; }}, 1500);
+          }};
+        }})();
+      </script>
+    """, height=48)
+
+
+def forwarding_letter_ui(db_id, gk, *, header=True):
+    """Draft → edit → copy a forwarding letter for one saved case.
+
+    Shared by the Complaints register and the Field-Capture page so there is a
+    single letter code path. The addressee is taken from the case's own
+    (operator-edited) jurisdiction chain when present, else the category default.
+    """
+    if header:
+        st.markdown('<div class="sec-label" style="margin-top:14px">अग्रेषण पत्र · '
+                    'Forwarding Letter '
+                    f'<span style="font-weight:400;color:{MUTED}">(SDM → संबंधित विभाग)</span>'
+                    '</div>', unsafe_allow_html=True)
+    _lk = f"letter_{db_id}"
+    if st.button("✉ पत्र तैयार करें · Draft forwarding letter",
+                 key=f"draft_{db_id}", use_container_width=True):
+        detail = db.load_case_detail(int(db_id))
+        if not detail:
+            st.session_state[_lk] = "— प्रकरण नहीं मिला · case not found —"
+        else:
+            _dcat    = detail.get("category", "Other / Anya")
+            _meta    = SCHEMA.get(_dcat, SCHEMA["Other / Anya"])
+            _office  = _meta["department"]
+            _chain   = (detail.get("jurisdiction") or _meta.get("jurisdiction", "") or "")
+            _officer = (_chain.split("➔")[0].strip() if _chain else "") or _office
+            _drafted = None
+            if gk:
+                _ct = init_gemini(gk)
+                if _ct[0] is not None:
+                    with st.spinner(MODEL_LABEL):
+                        _drafted = gemini_draft_letter(_ct, detail, _office, _officer)
+            st.session_state[_lk] = _drafted or _template_letter(detail, _office, _officer)
+        # no st.rerun() — the button's own rerun renders the letter below
+        # in this same pass, keeping the expander open.
+
+    if st.session_state.get(_lk):
+        if not gk:
+            st.markdown('<div class="sb-meta">बिना कुंजी — मानक टेम्पलेट पत्र · '
+                        'No key: standard template letter (configure a key for an AI-drafted '
+                        'letter).</div>', unsafe_allow_html=True)
+        _edited = st.text_area("Forwarding letter (editable)",
+                               value=st.session_state[_lk], height=340,
+                               key=f"lbox_{db_id}",
+                               label_visibility="collapsed")
+        st.session_state[_lk] = _edited
+        _copy_button(_edited, key=str(db_id))
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -1109,7 +1409,7 @@ def heritage_masthead():
         </div>
       </div>
       <div class="mast-r">
-        <span class="mast-live"><i></i> LIVE · {datetime.now().strftime('%H:%M')} IST</span><br>
+        <span class="mast-live"><i></i> LIVE · {now_ist().strftime('%H:%M')} IST</span><br>
         हिलसा अनुमंडल · <b>EST. 427 CE</b>
       </div>
     </div>""", unsafe_allow_html=True)
@@ -1173,10 +1473,9 @@ except db.ConfigError as _cfg:
     </div>""", unsafe_allow_html=True)
     st.stop()
 
-for _k in ("ocr_result","classify_result","_gemini_active","gemini_key"):
+for _k in ("ocr_result","classify_result","_gemini_active"):
     if _k not in st.session_state:
-        st.session_state[_k] = None if _k != "_gemini_active" else _GEMINI_CHAIN[1]
-        if _k == "gemini_key": st.session_state[_k] = ""
+        st.session_state[_k] = None if _k != "_gemini_active" else _GEMINI_CHAIN[0]
 
 show_demo = st.session_state.get("include_demo", True)
 df        = db.load_grievances(include_demo=show_demo)
@@ -1219,10 +1518,66 @@ with st.sidebar:
 
     st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
 
+    # Demo toggle button at the top of the sidebar
+    show_demo = st.session_state.get("include_demo", True)
+    if show_demo:
+        demo_btn_label = "🟢 प्रदर्शन डेटा: सक्रिय · Demo Data: Active"
+        # Style override for active button
+        st.markdown("""
+            <style>
+            section[data-testid="stSidebar"] .stButton > button {
+                background: linear-gradient(120deg, var(--violet), var(--violet-dim)) !important;
+                color: #F7EDD6 !important;
+                font-size: 12.5px !important;
+                font-weight: 700 !important;
+                border: 1px solid rgba(51,33,15,.3) !important;
+                border-radius: 8px !important;
+                padding: 10px 14px !important;
+                box-shadow: 0 10px 24px -8px rgba(147,49,43,.4) !important;
+                margin-bottom: 12px !important;
+                display: flex !important;
+                justify-content: center !important;
+                align-items: center !important;
+            }
+            </style>
+        """, unsafe_allow_html=True)
+    else:
+        demo_btn_label = "⚪ प्रदर्शन डेटा शामिल करें · Include Demo Data"
+        # Style override for inactive button
+        st.markdown("""
+            <style>
+            section[data-testid="stSidebar"] .stButton > button {
+                background: #EAD7AE !important;
+                color: rgba(51,33,15,.78) !important;
+                font-size: 12.5px !important;
+                font-weight: 600 !important;
+                border: 1px solid rgba(51,33,15,.25) !important;
+                border-radius: 8px !important;
+                padding: 10px 14px !important;
+                box-shadow: none !important;
+                margin-bottom: 12px !important;
+                display: flex !important;
+                justify-content: center !important;
+                align-items: center !important;
+            }
+            section[data-testid="stSidebar"] .stButton > button:hover {
+                background: #E3CDA0 !important;
+                color: #33210F !important;
+                border-color: rgba(51,33,15,.4) !important;
+            }
+            </style>
+        """, unsafe_allow_html=True)
+
+    if st.button(demo_btn_label, key="toggle_demo_top", use_container_width=True):
+        st.session_state["include_demo"] = not show_demo
+        st.rerun()
+
+    st.markdown("<div style='height:8px'></div>", unsafe_allow_html=True)
+
     selected = option_menu(
         menu_title=None,
-        options=["Today's Brief","Analytics Suite","Field Capture","Scheme Intelligence"],
-        icons=["grid-fill","bar-chart-fill","camera-fill","building-fill"],
+        options=["Today's Brief","Complaints","Analytics Suite","Field Capture","Scheme Intelligence"],
+        icons=["grid-fill","card-list","bar-chart-fill","camera-fill","building-fill"],
         default_index=0,
         styles={
             "container":         {"padding":"0px 4px","background-color":"transparent","backgroundColor":"transparent"},
@@ -1247,29 +1602,32 @@ with st.sidebar:
 
     st.markdown("<div class='sb-div'></div>", unsafe_allow_html=True)
 
-    st.markdown("<div class='sb-cap'>Gemini API Key</div>", unsafe_allow_html=True)
-    raw_key = st.text_input("Gemini API Key", type="password", placeholder="AIza…",
-                             value=st.session_state.get("gemini_key",""), label_visibility="collapsed")
-    if raw_key and raw_key.strip():
-        st.session_state["gemini_key"] = raw_key.strip()
-        active_display = st.session_state.get("_gemini_active", _GEMINI_CHAIN[1])
-        st.markdown(f"<div class='sb-meta' style='color:#4F7C3A'>✓ Key set · {active_display}</div>", unsafe_allow_html=True)
+    # The Gemini key is supplied server-side (secrets / env), never pasted in
+    # the UI. Show only whether OCR is available — never the key itself.
+    st.markdown("<div class='sb-cap'>OCR इंजन · OCR Engine</div>", unsafe_allow_html=True)
+    if _resolved_gemini_key():
+        active_display = st.session_state.get("_gemini_active", _GEMINI_CHAIN[0])
+        st.markdown(f"<div class='sb-meta' style='color:#4F7C3A'>✓ OCR सक्रिय · {MODEL_LABEL}</div>", unsafe_allow_html=True)
     else:
-        st.session_state["gemini_key"] = ""
-        st.markdown("<div class='sb-meta' style='color:#93312B'>⚠ No key — OCR disabled</div>", unsafe_allow_html=True)
-        st.markdown("<div class='sb-meta'>aistudio.google.com/apikey</div>", unsafe_allow_html=True)
+        st.markdown("<div class='sb-meta' style='color:#93312B'>⚠ OCR निष्क्रिय — कुंजी सेट नहीं · key not configured</div>", unsafe_allow_html=True)
 
     st.markdown("<div class='sb-div'></div>", unsafe_allow_html=True)
 
     st.markdown("<div class='sb-cap'>फ़िल्टर · Filters</div>", unsafe_allow_html=True)
     gp = st.selectbox("Priority", ["All","High","Medium","Low"], label_visibility="collapsed")
     gb = st.selectbox("Block", ["All"]+sorted(df["Block"].unique().tolist()), label_visibility="collapsed")
+    gcat = st.selectbox("Category", ["All"]+get_all_categories(),
+                        format_func=lambda c: c if c == "All" else c.split("/")[0].strip(),
+                        label_visibility="collapsed")
+    gstatus = st.selectbox("Status", ["All","Open","In Progress","Resolved"], label_visibility="collapsed")
+    gdates = st.date_input("दर्ज दिनांक · Date filed range", value=(),
+                           format="YYYY-MM-DD", label_visibility="collapsed")
+    gname = st.text_input("Search applicant", placeholder="🔍 नाम · केस सं. · संपर्क खोजें · name / case-no / contact",
+                          label_visibility="collapsed")
 
     # Demo rows are real table rows flagged is_demo; untick to read true
     # figures. Changing this re-queries on the next rerun.
-    st.checkbox("प्रदर्शन डेटा शामिल करें · Include demo data",
-                value=st.session_state.get("include_demo", True),
-                key="include_demo")
+    # Note: The checkbox is now replaced by the button at the top of the sidebar.
 
     st.markdown("<div style='height:14px'></div>", unsafe_allow_html=True)
     _real_n = len(df[~df["is_demo"].astype(bool)]) if "is_demo" in df.columns else 0
@@ -1277,7 +1635,7 @@ with st.sidebar:
         f"<div class='sb-meta'>DB · <b>{db.backend()}</b><br>"
         f"वास्तविक प्रकरण · <b>{_real_n}</b></div>",
         unsafe_allow_html=True)
-    now = datetime.now()
+    now = now_ist()
     st.markdown(f"<div class='sb-meta'>{now.strftime('%d %b %Y · %H:%M')}<br>जनसंख्या <b>1,97,309</b><br>क्षेत्र <b>140 km²</b><br>ग्राम <b>56</b> · प्रखंड <b>20</b></div>", unsafe_allow_html=True)
 
     # Madhubani fish watermark — the splash motif, resting under the nav
@@ -1287,6 +1645,21 @@ with st.sidebar:
 fdf = df.copy()
 if gp != "All": fdf = fdf[fdf["Priority"]==gp]
 if gb != "All": fdf = fdf[fdf["Block"]==gb]
+if gcat != "All" and "Category" in fdf.columns: fdf = fdf[fdf["Category"]==gcat]
+if gstatus != "All" and "Status" in fdf.columns: fdf = fdf[fdf["Status"]==gstatus]
+# Date range filters on the letter's filed date (Date column, ISO strings).
+if isinstance(gdates, (tuple, list)) and len(gdates) == 2 and "Date" in fdf.columns:
+    _d = pd.to_datetime(fdf["Date"], errors="coerce").dt.date
+    fdf = fdf[(_d >= gdates[0]) & (_d <= gdates[1])]
+# One search box across applicant name, case number and contact.
+if gname.strip():
+    _q = gname.strip()
+    _cols = [c for c in ("Applicant", "ID", "Contact") if c in fdf.columns]
+    if _cols:
+        _mask = pd.Series(False, index=fdf.index)
+        for _c in _cols:
+            _mask |= fdf[_c].astype(str).str.contains(_q, case=False, na=False, regex=False)
+        fdf = fdf[_mask]
 
 # ── NAV VEIL — page-transition loader (presentation only) ─────────────
 # The single sanctioned session_state addition of the re-theme: remember
@@ -1326,12 +1699,12 @@ if selected == "Today's Brief":
     st.markdown('<div class="tricolor-strip"></div>', unsafe_allow_html=True)
     heritage_masthead()
     hero("Today's Brief", "आज का विवरण",
-         f'Live grievance status · Nalanda District · {datetime.now().strftime("%d %B %Y, %A")}',
+         f'Live grievance status · Nalanda District · {now_ist().strftime("%d %B %Y, %A")}',
          "nalanda_ruins", "Situation Report")
 
     st.markdown('<div class="ngis-body">', unsafe_allow_html=True)
 
-    today_str   = datetime.now().strftime("%Y-%m-%d")
+    today_str   = now_ist().strftime("%Y-%m-%d")
     today_n     = len(df[df["Date"]==today_str])
     high_n      = len(df[df["Priority"]=="High"])
     pending_n   = len(df[df["Status"]=="Open"])
@@ -1410,10 +1783,14 @@ if selected == "Today's Brief":
         block_esc   = _html.escape(str(row["Block"]))
         status_color= RED if row["Status"]=="Open" else SAFF if row["Status"]=="In Progress" else GREEN
         status_esc  = _html.escape(str(row["Status"]))
+        applicant_esc = _html.escape(str(row.get("Applicant","—")))
+        reg_esc       = _html.escape(str(row.get("Registered","—")))
         rows_html  += (
             f"<tr>"
             f'<td style="font-family:Fira Code,monospace;color:{NAVY};font-weight:600;text-align:center">{_html.escape(str(row["ID"]))}</td>'
+            f'<td style="color:{TXT};font-weight:500">{applicant_esc}</td>'
             f'<td style="font-family:Fira Code,monospace;font-size:11px">{_html.escape(str(row["Date"]))}</td>'
+            f'<td style="font-family:Fira Code,monospace;font-size:11px;color:rgba(51,33,15,.58)">{reg_esc}</td>'
             f'<td style="color:{TXT};font-weight:500">{cat_short}</td>'
             f'<td style="color:rgba(51,33,15,.58);font-size:10.5px">{dept_short}</td>'
             f'<td style="color:{TXT}">{block_esc}</td>'
@@ -1429,7 +1806,9 @@ if selected == "Today's Brief":
       <table class="reg-table">
         <thead><tr>
           <th style="text-align:center"><span class="hi">क्र.सं.</span><span class="en">Sl. No.</span></th>
-          <th><span class="hi">दिनांक</span><span class="en">Date</span></th>
+          <th><span class="hi">आवेदक</span><span class="en">Applicant</span></th>
+          <th><span class="hi">दिनांक</span><span class="en">Date Filed</span></th>
+          <th><span class="hi">पंजीकृत</span><span class="en">Registered</span></th>
           <th><span class="hi">श्रेणी</span><span class="en">Category</span></th>
           <th><span class="hi">विभाग</span><span class="en">Department</span></th>
           <th><span class="hi">प्रखंड</span><span class="en">Block</span></th>
@@ -1521,7 +1900,81 @@ if selected == "Today's Brief":
 
 
 # ══════════════════════════════════════════════════════════════════════
-# PAGE 2 — ANALYTICS SUITE
+# PAGE 2 — COMPLAINTS REGISTER (click-to-preview + forwarding letter)
+# ══════════════════════════════════════════════════════════════════════
+elif selected == "Complaints":
+
+    st.markdown('<div class="tricolor-strip"></div>', unsafe_allow_html=True)
+    heritage_masthead()
+    hero("Complaint Register", "शिकायत रजिस्टर",
+         "Every registered grievance · click to preview details & draft its forwarding letter",
+         "nalanda_ruins", "Full Register")
+
+    st.markdown('<div class="ngis-body">', unsafe_allow_html=True)
+
+    reg = fdf.sort_values("db_id") if "db_id" in fdf.columns else fdf
+    st.markdown('<div class="sec-label">समस्त पंजीकृत शिकायतें · All Registered Complaints '
+                f'<span style="font-weight:400;color:{MUTED}">(क्रम संख्यानुसार · by serial no)</span></div>',
+                unsafe_allow_html=True)
+    st.markdown(f'<div class="sb-meta">{len(reg)} शिकायतें · complaints in view — '
+                'sidebar filters (applicant search · block · priority) narrow this register.'
+                '</div>', unsafe_allow_html=True)
+
+    if reg.empty:
+        st.markdown("<div class='good-block'>कोई शिकायत नहीं · No complaints match the "
+                    "current filters.</div>", unsafe_allow_html=True)
+    else:
+        _gk = _resolved_gemini_key()
+        for r in reg.itertuples():
+            _cat_short  = str(r.Category).split("/")[0].strip()
+            _status_col = (RED if r.Status == "Open"
+                           else SAFF if r.Status == "In Progress" else GREEN)
+            _pri_sym    = "▲" if r.Priority == "High" else "►" if r.Priority == "Medium" else "●"
+            _label = f"{r.ID}  ·  {r.Applicant}  ·  {_cat_short}  ·  [{r.Status}]"
+
+            with st.expander(_label, expanded=False):
+                _dept_short = str(r.Department).split("(")[0].strip()
+                _summary    = str(getattr(r, "Summary", "") or "—").strip() or "—"
+                _rows = [
+                    ("आवेदक · Applicant", str(r.Applicant)),
+                    ("ग्राम · Village", str(r.Village)),
+                    ("प्रखंड · Block", str(r.Block)),
+                    ("विभाग · Department", _dept_short),
+                    ("श्रेणी · Category", str(r.Category)),
+                    ("प्राथमिकता · Priority", f"{_pri_sym} {r.Priority}"),
+                    ("दिनांक · Date Filed", str(r.Date)),
+                    ("पंजीकृत · Registered", str(r.Registered)),
+                    ("आयु · Age", f"{r.Days_Open}d"),
+                ]
+                _cells = "".join(
+                    f'<div style="padding:5px 0"><span style="color:{MUTED};font-size:10.5px;'
+                    f'letter-spacing:.3px">{_html.escape(k)}</span><br>'
+                    f'<span style="color:{WHITE};font-weight:500;font-size:12.5px">'
+                    f'{_html.escape(v)}</span></div>'
+                    for k, v in _rows
+                )
+                st.markdown(
+                    f'<div class="reg-wrap" style="padding:12px 16px">'
+                    f'<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:2px 22px">'
+                    f'{_cells}</div>'
+                    f'<div style="margin-top:10px;padding-top:10px;border-top:1px solid {LGRID}">'
+                    f'<span style="color:{MUTED};font-size:10.5px">स्थिति · Status: </span>'
+                    f'<span style="color:{_status_col};font-weight:600;font-size:12.5px">'
+                    f'{_html.escape(str(r.Status))}</span></div>'
+                    f'<div style="margin-top:10px"><span style="color:{MUTED};font-size:10.5px">'
+                    f'सारांश · Summary</span><br>'
+                    f'<span style="color:{WHITE};font-size:12.5px;line-height:1.55">'
+                    f'{_html.escape(_summary)}</span></div>'
+                    f'</div>', unsafe_allow_html=True)
+
+                # ── Forwarding letter — SDM → department official ──────────
+                forwarding_letter_ui(r.db_id, _gk)
+
+    st.markdown("</div>", unsafe_allow_html=True)
+
+
+# ══════════════════════════════════════════════════════════════════════
+# PAGE 3 — ANALYTICS SUITE
 # ══════════════════════════════════════════════════════════════════════
 elif selected == "Analytics Suite":
 
@@ -1694,6 +2147,37 @@ elif selected == "Analytics Suite":
         )
         st.plotly_chart(sankey, use_container_width=True, config={"displayModeBar": False})
 
+    # ── MONTH-WISE TREND (by date filed) ───────────────────────────────
+    st.markdown('<div class="ngis-hr"></div>', unsafe_allow_html=True)
+    st.markdown('<div class="sec-label">माह-वार शिकायतें · Grievances by Month <span style="font-weight:400;color:'
+                + MUTED + '">(by date filed)</span></div>', unsafe_allow_html=True)
+    mdf = fdf.copy()
+    mdf["Month"] = pd.to_datetime(mdf["Date"], errors="coerce").dt.to_period("M").astype(str)
+    mdf = mdf[mdf["Month"] != "NaT"]
+    if mdf.empty:
+        st.markdown('<div class="sb-meta">वर्तमान फ़िल्टर के लिए कोई दिनांकित शिकायत नहीं · No dated grievances for the current filters.</div>', unsafe_allow_html=True)
+    else:
+        monthly = (mdf.groupby("Month")
+                      .agg(Total=("ID", "count"),
+                           High=("Priority", lambda s: (s == "High").sum()))
+                      .reset_index()
+                      .sort_values("Month"))
+        mfig = go.Figure()
+        mfig.add_bar(x=monthly["Month"], y=monthly["Total"], name="कुल · Total",
+                     marker_color=NAVY, hovertemplate="%{x} · %{y} total<extra></extra>")
+        mfig.add_bar(x=monthly["Month"], y=monthly["High"], name="उच्च · High priority",
+                     marker_color=RED, hovertemplate="%{x} · %{y} high<extra></extra>")
+        mfig.update_layout(
+            barmode="group", height=360, bargap=0.25,
+            margin=dict(t=10, b=10, l=8, r=8),
+            paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+            font=dict(color="#33210F", family="'Plus Jakarta Sans', sans-serif", size=11),
+            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+            xaxis=dict(title="", showgrid=False),
+            yaxis=dict(title="", gridcolor="rgba(51,33,15,.10)", rangemode="tozero"),
+        )
+        st.plotly_chart(mfig, use_container_width=True, config={"displayModeBar": False})
+
     st.markdown("</div>", unsafe_allow_html=True)
 
 
@@ -1704,7 +2188,7 @@ elif selected == "Field Capture":
     st.markdown('<div class="tricolor-strip"></div>', unsafe_allow_html=True)
     heritage_masthead()
     hero("Field Capture", "क्षेत्र संग्रह",
-         "Janata Darbar digitization terminal · Gemini OCR · auto-classification · digital register",
+         "Janata Darbar digitization terminal · AI OCR · auto-classification · digital register",
          "pawapuri", "Capture Terminal")
     st.markdown('<div class="ngis-body">', unsafe_allow_html=True)
 
@@ -1713,81 +2197,135 @@ elif selected == "Field Capture":
     st.markdown("<div style='height:16px'></div>", unsafe_allow_html=True)
 
     left, right = st.columns([1,1.5], gap="large")
-    gemini_key_val = st.session_state.get("gemini_key","")
-    active_model   = st.session_state.get("_gemini_active", _GEMINI_CHAIN[1])
+    gemini_key_val = _resolved_gemini_key()
+    active_model   = st.session_state.get("_gemini_active", _GEMINI_CHAIN[0])
 
     with left:
         if input_mode == "📷  Scan Letter (Image)":
             st.markdown('<div class="sec-label">दस्तावेज़ अपलोड करें · Upload Document</div>', unsafe_allow_html=True)
-            upload_option=st.radio("",["📁  Upload file","📷  Camera"],horizontal=True,label_visibility="collapsed")
-            img_bytes=None
+            upload_option=st.radio("अपलोड विधि · Upload method",["📁  Upload file(s)","📷  Camera"],horizontal=True,label_visibility="collapsed")
+            page_images=[]            # ordered list of JPEG page-bytes; a multi-page letter = one grievance
             heic_ok = _HEIC_OK or _LIBHEIF_OK
 
-            if upload_option == "📁  Upload file":
+            if upload_option == "📁  Upload file(s)":
                 if not heic_ok:
                     st.markdown('<div class="alert-warn">⚠ HEIC support unavailable — JPG &amp; PNG work fine\nFix: pip install pillow-heif → restart Streamlit</div>', unsafe_allow_html=True)
                     allowed_types=["jpg","jpeg","png"]
                 else:
                     allowed_types=["jpg","jpeg","png","heic","heif"]
-                uploaded=st.file_uploader("",type=allowed_types,label_visibility="collapsed")
+                st.markdown('<div class="sb-meta">एक से अधिक पृष्ठ चुनें · Upload every page of a multi-page complaint</div>', unsafe_allow_html=True)
+                uploaded=st.file_uploader("शिकायत दस्तावेज़ · Grievance document",type=allowed_types,label_visibility="collapsed",accept_multiple_files=True)
                 if uploaded:
-                    raw=uploaded.read()
-                    img,err=open_image_safe(raw,uploaded.name)
-                    if err: st.error(f"Could not open image: {err}")
-                    else:
-                        buf=io.BytesIO(); img.save(buf,format="JPEG",quality=85); img_bytes=buf.getvalue()
-                        st.image(img_bytes,caption=f"✅ {uploaded.name} — ready for OCR",use_column_width=True)
+                    for uf in uploaded:
+                        raw=uf.read()
+                        img,err=open_image_safe(raw,uf.name)
+                        if err: st.error(f"Could not open {uf.name}: {err}")
+                        else:
+                            buf=io.BytesIO(); img.save(buf,format="JPEG",quality=85); page_images.append(buf.getvalue())
+                    if page_images:
+                        st.markdown(f'<div class="sb-meta" style="color:{GREEN}">✅ {len(page_images)} page(s) ready for OCR</div>', unsafe_allow_html=True)
+                        thumb_cols=st.columns(min(len(page_images),3))
+                        for i,pb in enumerate(page_images):
+                            with thumb_cols[i%len(thumb_cols)]:
+                                st.image(pb,caption=f"Page {i+1}/{len(page_images)}",use_column_width=True)
             else:
                 cam=st.camera_input("",label_visibility="collapsed")
                 if cam:
                     raw_cam=cam.read(); img_cam,err_cam=open_image_safe(raw_cam,"camera.jpg")
                     if err_cam: st.error(f"Camera error: {err_cam}")
                     else:
-                        buf=io.BytesIO(); img_cam.save(buf,format="JPEG",quality=85); img_bytes=buf.getvalue()
-                        st.image(img_bytes,use_column_width=True)
+                        buf=io.BytesIO(); img_cam.save(buf,format="JPEG",quality=85); page_images=[buf.getvalue()]
+                        st.image(page_images[0],use_column_width=True)
 
-            if img_bytes:
+            if page_images:
+                n_pages=len(page_images)
                 st.markdown("<div style='height:8px'></div>", unsafe_allow_html=True)
                 if not gemini_key_val:
-                    st.markdown('<div class="alert-high">⚠ Add Gemini API key in sidebar to enable OCR.\nGet free key: https://aistudio.google.com/apikey</div>', unsafe_allow_html=True)
+                    st.markdown('<div class="alert-high">⚠ OCR unavailable — model API key is not configured. Set it server-side (secrets / env) to enable OCR.</div>', unsafe_allow_html=True)
                 else:
-                    if st.button("🔍 पत्र पढ़ें · Process with Gemini OCR", use_container_width=True):
-                        with st.spinner(f"Gemini ({active_model}) is reading the Hindi letter…"):
-                            client_tuple=init_gemini(gemini_key_val)
-                            client,sdk_type=client_tuple
-                            if client is None:
-                                st.markdown('<div class="alert-high">⚠ Failed to initialise Gemini.\nCheck API key: https://aistudio.google.com/apikey</div>', unsafe_allow_html=True)
+                    btn_label=("🔍 पत्र पढ़ें · Process with AI OCR" if n_pages==1
+                               else f"🔍 {n_pages} पृष्ठ पढ़ें · Process {n_pages} pages with AI OCR")
+                    if st.button(btn_label, use_container_width=True):
+                        client_tuple=init_gemini(gemini_key_val)
+                        client,sdk_type=client_tuple
+                        if client is None:
+                            st.markdown('<div class="alert-high">⚠ Failed to initialise the model.\nCheck API key: https://aistudio.google.com/apikey</div>', unsafe_allow_html=True)
+                        else:
+                            # Stage 1 — OCR each page to plain text.
+                            transcripts=[]; ocr_err=None
+                            prog=st.progress(0.0)
+                            for i,pb in enumerate(page_images):
+                                with st.spinner(f"{MODEL_LABEL} — reading page {i+1} of {n_pages}…"):
+                                    res=run_gemini_ocr(client_tuple,pb)
+                                if "error" in res: ocr_err=res["error"]; break
+                                transcripts.append((res.get("transcription") or "").strip())
+                                prog.progress((i+1)/n_pages)
+                            prog.empty()
+                            if ocr_err:
+                                cls="alert-warn" if "quota" in ocr_err.lower() or "429" in ocr_err else "alert-high"
+                                st.markdown(f'<div class="{cls}">{_html.escape(ocr_err)}</div>', unsafe_allow_html=True)
                             else:
-                                result=run_gemini_ocr(client_tuple,img_bytes)
-                                if "error" not in result:
-                                    st.session_state.ocr_result=result
-                                    clf=classify_complaint(result.get("transcription",""))
-                                    for field in ("block","village","complainant_name","date_filed"):
-                                        if result.get(field,"Unknown")!="Unknown": clf[field]=result[field]
+                                combined=(transcripts[0] if n_pages==1
+                                          else "\n\n".join(f"--- पृष्ठ / Page {i+1} ---\n{t}" for i,t in enumerate(transcripts)))
+                                # Stage 2 — one extraction pass over the whole letter.
+                                with st.spinner(f"{MODEL_LABEL} — extracting applicant, category & routing…"):
+                                    fields=gemini_extract_fields(client_tuple,combined)
+                                if "error" in fields:
+                                    ferr=fields["error"]
+                                    cls="alert-warn" if "quota" in ferr.lower() or "429" in ferr else "alert-high"
+                                    st.markdown(f'<div class="{cls}">{_html.escape(ferr)}</div>', unsafe_allow_html=True)
+                                else:
+                                    clf=build_classification(combined,fields)
+                                    st.session_state.ocr_result={
+                                        "transcription":combined,
+                                        "issue_summary":fields.get("issue_summary") or clf.get("issue_summary") or "",
+                                        "source":f"OCR / AI ({n_pages}p)" if n_pages>1 else "OCR / AI",
+                                        "complainant_name":clf.get("complainant_name","Unknown"),
+                                        "village":clf.get("village","Unknown"),
+                                        "block":clf.get("block","Unknown"),
+                                        "date_filed":clf.get("date_filed","Unknown"),
+                                    }
                                     st.session_state.classify_result=clf
                                     st.rerun()
-                                else:
-                                    err_msg=result["error"]
-                                    cls="alert-warn" if "quota" in err_msg.lower() or "429" in err_msg else "alert-high"
-                                    st.markdown(f'<div class="{cls}">{_html.escape(err_msg)}</div>', unsafe_allow_html=True)
         else:
             st.markdown('<div class="sec-label">शिकायत पाठ दर्ज करें · Input Grievance Text</div>', unsafe_allow_html=True)
-            raw_text=st.text_area("",height=220,placeholder="हमारे गाँव में पानी की सप्लाई बंद है…",label_visibility="collapsed")
+            st.markdown('<div class="sb-meta">Hindi · English · Hinglish — जैसे "humare gaon me handpump kharab hai"</div>', unsafe_allow_html=True)
+            raw_text=st.text_area("शिकायत पाठ · Grievance text",height=220,placeholder="हमारे गाँव में पानी की सप्लाई बंद है… / humare gaon me pani nahi aa raha",label_visibility="collapsed")
             if st.button("वर्गीकृत करें · Classify & Route →", use_container_width=True):
                 if raw_text.strip():
-                    clf=classify_complaint(raw_text)
-                    st.session_state.ocr_result={"transcription":raw_text,"issue_summary":"Manual entry","source":"Manual","complainant_name":clf.get("complainant_name","Unknown"),"village":clf.get("village","Unknown"),"block":clf.get("block","Unknown"),"date_filed":clf.get("date_filed","Unknown")}
+                    # Prefer Gemini (Hinglish + smart category) when a key is set;
+                    # fall back to the keyword classifier otherwise or on failure.
+                    fields=None
+                    if gemini_key_val:
+                        client_tuple=init_gemini(gemini_key_val)
+                        client,_=client_tuple
+                        if client is not None:
+                            with st.spinner(f"{MODEL_LABEL} — understanding the grievance…"):
+                                fields=gemini_extract_fields(client_tuple,raw_text)
+                            if "error" in fields:
+                                st.markdown(f'<div class="alert-warn">Model unavailable — using keyword classifier.\n{_html.escape(fields["error"])}</div>', unsafe_allow_html=True)
+                                fields=None
+                    clf=build_classification(raw_text,fields)
+                    st.session_state.ocr_result={
+                        "transcription":raw_text,
+                        "issue_summary":(fields.get("issue_summary") if fields else "") or clf.get("issue_summary") or "Manual entry",
+                        "source":"Manual + AI" if fields else "Manual",
+                        "complainant_name":clf.get("complainant_name","Unknown"),
+                        "village":clf.get("village","Unknown"),
+                        "block":clf.get("block","Unknown"),
+                        "date_filed":clf.get("date_filed","Unknown"),
+                    }
                     st.session_state.classify_result=clf
                     st.rerun()
 
         heic_ok     = _HEIC_OK or _LIBHEIF_OK
         heic_status = "✓ HEIC · JPG · PNG · Camera" if heic_ok else "✗ HEIC unavail · JPG · PNG · Camera"
         heic_color  = GREEN if heic_ok else RED
-        key_status  = f"✓ Key set ({active_model})" if gemini_key_val else "✗ No key — set in sidebar"
+        key_status  = "✓ Key set · best available model" if gemini_key_val else "✗ No key — configure server-side"
         key_color   = GREEN if gemini_key_val else RED
         st.markdown(f"""
         <div class="processing-note">
-          OCR ENGINE  · Google Gemini (auto-fallback chain)<br>
+          OCR ENGINE  · Best available model (auto-fallback chain)<br>
           <span style="color:{heic_color}">FORMATS     · {heic_status}</span><br>
           <span style="color:{key_color}">API KEY     · {key_status}</span><br>
           LANGUAGES   · Hindi Devanagari + English<br>
@@ -1805,25 +2343,12 @@ elif selected == "Field Capture":
             # transaction, so it cannot be known (or guessed from a row count)
             # before saving. Show a placeholder until it exists.
             new_id   = "— on save —"
-            reg_date = datetime.now().strftime("%d/%m/%Y")
+            reg_date = now_ist().strftime("%d/%m/%Y")
 
-            # ── Safely escape ALL dynamic values before they touch HTML ──
-            e_name    = _html.escape(str(clf.get("complainant_name","Unknown")))
-            e_village = _html.escape(str(clf.get("village","Unknown")))
-            e_block   = _html.escape(str(clf.get("block","Unknown")))
-            e_dept    = _html.escape(str(clf["department"]))
-            e_cat     = _html.escape(f"{clf['icon']} {clf['category']}")
+            # Values still baked into read-only HTML (header + routing panel).
             e_id      = _html.escape(new_id)
             priority  = clf["priority"]
-            conf      = int(clf["confidence"]*100)
-            pri_cls   = "pri-high" if priority=="High" else "pri-normal"
-
-            # Summary — escape it; if it contains <> from Gemini output it won't corrupt HTML
-            raw_summary = ocr.get("issue_summary","")
-            if raw_summary and raw_summary not in ("Manual entry","Manually entered text"):
-                e_summary = _html.escape(raw_summary)
-            else:
-                e_summary = "—"
+            conf      = int(float(clf.get("confidence", 0.0) or 0.0) * 100)
 
             # Jurisdiction chain
             jur_steps  = clf.get("jurisdiction","").split(" ➔ ")
@@ -1870,56 +2395,142 @@ elif selected == "Field Capture":
                         unsafe_allow_html=True
                     )
 
-            st.markdown('<div class="sec-label" style="margin-top:14px">पत्रावली प्रविष्टि · Register Entry</div>', unsafe_allow_html=True)
+            st.markdown(f'<div class="sec-label" style="margin-top:14px">पत्रावली प्रविष्टि · Register Entry <span style="font-weight:400;color:{MUTED}">— संपादन योग्य / editable before you save</span></div>', unsafe_allow_html=True)
 
-            # ── THE REGISTER TICKET  (NO HTML comments — that was the bug) ──
+            # Decorative office header only — every data field is now an
+            # editable widget in the form below, not baked into read-only HTML.
             st.markdown(f"""
-<div class="reg-ticket">
+<div class="reg-ticket" style="padding-bottom:2px">
   <div class="reg-ticket-header">
     <div class="reg-ticket-h1">अनुमंडल कार्यालय, हिलसा (नालंदा)</div>
     <div class="reg-ticket-h2">Sub-Divisional Office, Hilsa (Nalanda) · Bihar Government</div>
-    <div class="reg-ticket-h3">जनता दरबार — शिकायत पत्रावली रजिस्टर</div>
+    <div class="reg-ticket-h3">जनता दरबार — शिकायत पत्रावली रजिस्टर · क्र.सं. {e_id} · दिनांक {reg_date}</div>
   </div>
-  <table>
-    <tr>
-      <td class="lbl"><span class="hi">क्र.सं.</span><span class="en">Sl. No.</span></td>
-      <td class="val mono" style="font-weight:600;color:{NAVY};font-size:16px">{e_id}</td>
-      <td class="lbl"><span class="hi">दिनांक</span><span class="en">Date</span></td>
-      <td class="val mono">{reg_date}</td>
-    </tr>
-    <tr>
-      <td class="lbl"><span class="hi">आवेदक</span><span class="en">Applicant</span></td>
-      <td class="val">{e_name}</td>
-      <td class="lbl"><span class="hi">ग्राम / प्रखंड</span><span class="en">Village / Block</span></td>
-      <td class="val">{e_village} · {e_block}</td>
-    </tr>
-    <tr>
-      <td class="lbl"><span class="hi">शिकायत श्रेणी</span><span class="en">Category</span></td>
-      <td class="val">{e_cat} &nbsp;<span style="font-size:10px;color:{MUTED}">Conf: {conf}%</span></td>
-      <td class="lbl"><span class="hi">प्राथमिकता</span><span class="en">Priority</span></td>
-      <td class="val"><span class="pri-stamp {pri_cls}">{priority}</span></td>
-    </tr>
-    <tr>
-      <td class="lbl"><span class="hi">विषय</span><span class="en">Subject</span></td>
-      <td class="val" colspan="3" style="font-family:Noto Sans,sans-serif">{e_summary}</td>
-    </tr>
-    <tr>
-      <td class="lbl"><span class="hi">प्रेषित विभाग</span><span class="en">Dept. Forwarded</span></td>
-      <td class="val" colspan="3">{e_dept}</td>
-    </tr>
-  </table>
+</div>""", unsafe_allow_html=True)
+
+            # ── Editable option lists, with the detected value guaranteed present ──
+            block_opts = sorted(BLOCK_MAPPING.keys()) + ["Unknown"]
+            cur_block  = str(clf.get("block", "Unknown") or "Unknown")
+            if cur_block not in block_opts: block_opts = [cur_block] + block_opts
+            cat_opts = get_all_categories()
+            cur_cat  = str(clf.get("category", cat_opts[-1]))
+            if cur_cat not in cat_opts: cur_cat = cat_opts[-1]
+            pri_opts = ["High", "Medium", "Low"]
+            cur_pri  = db.normalise_priority(clf.get("priority", "Medium"))
+            if cur_pri not in pri_opts: cur_pri = "Medium"
+
+            # ── Live duplicate flag (from the detected values, before any edit) ──
+            # "Flagged when entered" — the operator sees a match the moment a
+            # letter is classified, with no checkbox to tick. It never blocks:
+            # the re-check at Save (below) uses the possibly-edited values.
+            _live_name = str(clf.get("complainant_name", "") or "").strip()
+            if _live_name and _live_name.lower() != "unknown":
+                _live_dups = db.find_duplicates(_live_name, cur_cat, cur_block)
+                if _live_dups:
+                    _lrows = "".join(
+                        f'<li><b>{_html.escape(str(d["case_no"]))}</b> · '
+                        f'{_html.escape(str(d["block"]))} · {_html.escape(str(d["status"]))} · '
+                        f'{_html.escape(str(d["filed_on"]))}</li>' for d in _live_dups)
+                    st.markdown(
+                        '<div class="alert-warn">⚠ संभावित डुप्लिकेट · Possible duplicate — '
+                        f'<b>{_html.escape(_live_name)}</b> already has {len(_live_dups)} open '
+                        f'case(s) in <b>{_html.escape(cur_cat.split("/")[0].strip())}</b> · '
+                        f'<b>{_html.escape(cur_block)}</b>:'
+                        f'<ul style="margin:6px 0 0 18px">{_lrows}</ul></div>',
+                        unsafe_allow_html=True)
+
+            # A Streamlit form batches every edit and only fires on submit, so
+            # editing one field never triggers a rerun that wipes the others.
+            _rel_opts = ["— कोई नहीं / none —", "पिता · Father", "माता · Mother"]
+            _rel_store = {"पिता · Father": "Father", "माता · Mother": "Mother"}
+            with st.form("register_form", clear_on_submit=False):
+                fc1, fc2 = st.columns(2)
+                with fc1:
+                    f_name     = st.text_input("आवेदक · Applicant", value=str(clf.get("complainant_name", "") or ""))
+                    f_village  = st.text_input("ग्राम · Village", value=str(clf.get("village", "") or ""))
+                    f_category = st.selectbox("शिकायत श्रेणी · Category", cat_opts, index=cat_opts.index(cur_cat))
+                with fc2:
+                    f_date     = st.text_input("दिनांक · Date filed", value=str(clf.get("date_filed", "") or ""))
+                    f_block    = st.selectbox("प्रखंड · Block", block_opts, index=block_opts.index(cur_block))
+                    f_priority = st.selectbox("प्राथमिकता · Priority", pri_opts, index=pri_opts.index(cur_pri))
+                # Guardian (optional) — relation dropdown + name.
+                gc1, gc2 = st.columns(2)
+                with gc1:
+                    f_guardian_rel = st.selectbox("पिता/माता का नाम · Father's / Mother's name (optional)", _rel_opts)
+                with gc2:
+                    f_guardian     = st.text_input("अभिभावक का नाम · Guardian name", value="", placeholder="वैकल्पिक · optional")
+                # Contact (optional) + editable jurisdiction/routing chain.
+                cc1, cc2 = st.columns(2)
+                with cc1:
+                    f_contact      = st.text_input("संपर्क नंबर · Contact number", value="", placeholder="वैकल्पिक · optional")
+                with cc2:
+                    f_jurisdiction = st.text_input("न्यायाधिकार क्षेत्र · Jurisdiction chain (editable)",
+                                                   value=str(clf.get("jurisdiction", "") or ""))
+                f_subject = st.text_input("विषय · Subject / summary", value=str(ocr.get("issue_summary", "") or ""))
+                f_text    = st.text_area("पूर्ण पाठ · Full grievance text (editable)",
+                                         value=str(ocr.get("transcription", "") or ""), height=180)
+                st.caption(f"प्रेषित विभाग · Department is set automatically from the category → {_html.escape(SCHEMA[cur_cat]['department'])}")
+                submitted = st.form_submit_button("✅ रजिस्टर में सहेजें · Save to Register", use_container_width=True)
+
+            if submitted:
+                if not f_name.strip() or f_name.strip().lower() == "unknown":
+                    st.markdown('<div class="alert-high">⚠ आवेदक का नाम आवश्यक है · Applicant name is required before saving.</div>', unsafe_allow_html=True)
+                elif f_category not in SCHEMA:
+                    st.markdown('<div class="alert-high">⚠ मान्य श्रेणी चुनें · Choose a valid category.</div>', unsafe_allow_html=True)
+                else:
+                    # Re-check duplicates against the (possibly edited) values.
+                    # This no longer blocks — it annotates the confirmation so the
+                    # record is kept and the operator is still warned.
+                    dups = db.find_duplicates(f_name.strip(), f_category, f_block)
+                    # Department follows the (possibly edited) category; db owns
+                    # date parsing, priority normalisation and case-no assignment.
+                    saved_id = db.insert_grievance({
+                        "date_filed":        f_date.strip() or None,
+                        "category":          f_category,
+                        "department":        SCHEMA[f_category]["department"],
+                        "block":             f_block or "Unknown",
+                        "priority":          f_priority,
+                        "status":            "Open",
+                        "source":            ocr.get("source", "OCR / AI"),
+                        "complainant_name":  f_name.strip(),
+                        "guardian_name":     f_guardian.strip() or None,
+                        "guardian_relation": _rel_store.get(f_guardian_rel) or None,
+                        "contact_number":    f_contact.strip() or None,
+                        "village":           f_village.strip() or None,
+                        "jurisdiction":      f_jurisdiction.strip() or None,
+                        "summary":           f_subject.strip() or None,
+                        "transcription":     f_text.strip() or None,
+                        "confidence":        clf.get("confidence"),
+                    })
+                    st.session_state.ocr_result=None; st.session_state.classify_result=None
+                    # Remember the new case so its forwarding letter can be drafted
+                    # right here on rerun (see the placeholder panel below).
+                    st.session_state["_last_saved_id"] = db.case_db_id(saved_id)
+                    _dup_note = ""
+                    if dups:
+                        _dup_note = (" ⚠ संभावित डुप्लिकेट · possible duplicate of "
+                                     + ", ".join(str(d["case_no"]) for d in dups))
+                    # st.rerun() destroys anything rendered before it, so the
+                    # confirmation is stashed and drawn on the way back in —
+                    # otherwise the operator never sees their case number.
+                    st.session_state["_flash"] = (
+                        f"✅ {saved_id} — रजिस्टर में सहेजा गया। Today's Brief में देखें।{_dup_note}")
+                    st.rerun()
+
+            # ── Read-only routing reference (reflects the detected category;
+            #    final routing follows whatever category is saved above) ──
+            st.markdown(f'<div class="sec-label" style="margin-top:14px">प्रस्तावित रूटिंग · Suggested Routing <span style="font-weight:400;color:{MUTED}">(for detected category · Conf {conf}%)</span></div>', unsafe_allow_html=True)
+            st.markdown(f"""
+<div class="reg-ticket" style="padding-top:12px">
   <div class="section-hdr">प्रेषण · Forwarding Officers (प्रथम: {first_prashan})</div>
   <div class="prashan-row">{prashan_html}</div>
   <div class="section-hdr">न्यायाधिकार क्षेत्र · Jurisdiction Chain</div>
-  <div style="border:1px solid rgba(51,33,15,.09);padding:12px">
-    <div class="jur-chain-light">{jur_html}</div>
-  </div>
+  <div style="border:1px solid rgba(51,33,15,.09);padding:12px"><div class="jur-chain-light">{jur_html}</div></div>
   <div class="section-hdr">संबंधित योजनाएं · Applicable Schemes</div>
   <div style="border:1px solid rgba(51,33,15,.09);padding:12px">{schemes_html}</div>
-</div>
-""", unsafe_allow_html=True)
+</div>""", unsafe_allow_html=True)
 
-            # Escalation / routing instruction
+            # Escalation / routing instruction (detected priority)
             dept_route = clf["department"].split("(")[0].strip()
             if priority == "High":
                 esc_msg = "⚠ अत्यावश्यक — SDO कार्यालय को 24 घंटे के भीतर अग्रेषित करें। Collector साप्ताहिक समीक्षा में शामिल करें।\nHIGH PRIORITY — Escalate to SDO within 24 hours. Flag for Collector's weekly review."
@@ -1929,42 +2540,31 @@ elif selected == "Field Capture":
                 esc_cls = "alert-normal"
             st.markdown(f'<div class="{esc_cls}">{_html.escape(esc_msg)}</div>', unsafe_allow_html=True)
 
-            st.markdown("<div style='height:12px'></div>", unsafe_allow_html=True)
-            if st.button("✅ रजिस्टर में सहेजें · Save to NGIS Register", use_container_width=True):
-                # db.insert_grievance owns date parsing, priority
-                # normalisation ("Normal" -> "Medium") and case-number
-                # assignment; the number comes back from the transaction.
-                saved_id = db.insert_grievance({
-                    "date_filed":       clf.get("date_filed"),
-                    "category":         clf["category"],
-                    "department":       clf["department"],
-                    "block":            clf.get("block", "Unknown"),
-                    "priority":         clf["priority"],
-                    "status":           "Open",
-                    "source":           ocr.get("source", "OCR / Gemini"),
-                    "complainant_name": clf.get("complainant_name"),
-                    "village":          clf.get("village"),
-                    "summary":          ocr.get("issue_summary"),
-                    "transcription":    ocr.get("transcription"),
-                    "confidence":       clf.get("confidence"),
-                })
-                st.session_state.ocr_result=None; st.session_state.classify_result=None
-                # st.rerun() destroys anything rendered before it, so the
-                # confirmation is stashed and drawn on the way back in —
-                # otherwise the operator never sees their case number.
-                st.session_state["_flash"] = (
-                    f"✅ {saved_id} — रजिस्टर में सहेजा गया। Today's Brief में देखें।")
-                st.rerun()
-
         else:
-            st.markdown("""
-            <div class="brief-card" style="text-align:center;padding:72px 20px;border-left:1px solid rgba(51,33,15,.16)">
-              <div style="font-size:44px;margin-bottom:14px;opacity:.5">📋</div>
-              <div class="dv" style="font-size:17px;font-weight:600;color:#33210F;margin-bottom:8px">
-                जनता दरबार शिकायत पत्रावली
-              </div>
-              <div style="font-size:12px;color:rgba(51,33,15,.58)">Upload a HEIC/JPG/PNG letter image or paste text on the left</div>
-            </div>""", unsafe_allow_html=True)
+            # After a save, offer the forwarding letter for the just-registered
+            # case right here — no need to switch to the Complaints page.
+            _lsid = st.session_state.get("_last_saved_id")
+            if _lsid:
+                _ldetail = db.load_case_detail(int(_lsid))
+                _lcase = str(_ldetail.get("case_no") or "—")
+                st.markdown(
+                    f'<div class="sec-label">अभी सहेजा गया · Just registered '
+                    f'<span style="font-weight:400;color:{MUTED}">— {_html.escape(_lcase)}</span></div>',
+                    unsafe_allow_html=True)
+                forwarding_letter_ui(int(_lsid), _resolved_gemini_key(), header=True)
+                if st.button("↺ नया प्रकरण · Start a new entry", key="clear_last_saved",
+                             use_container_width=True):
+                    st.session_state.pop("_last_saved_id", None)
+                    st.rerun()
+            else:
+                st.markdown("""
+                <div class="brief-card" style="text-align:center;padding:72px 20px;border-left:1px solid rgba(51,33,15,.16)">
+                  <div style="font-size:44px;margin-bottom:14px;opacity:.5">📋</div>
+                  <div class="dv" style="font-size:17px;font-weight:600;color:#33210F;margin-bottom:8px">
+                    जनता दरबार शिकायत पत्रावली
+                  </div>
+                  <div style="font-size:12px;color:rgba(51,33,15,.58)">Upload a HEIC/JPG/PNG letter image or paste text on the left</div>
+                </div>""", unsafe_allow_html=True)
 
     st.markdown("</div>", unsafe_allow_html=True)
 

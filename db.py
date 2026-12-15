@@ -38,6 +38,7 @@ from sqlalchemy import (
     Index, Integer, MetaData, String, Table, Text, create_engine, func,
     insert, select, update,
 )
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.pool import NullPool, QueuePool
 
 # ── vocabularies (mirrored by CHECK constraints below) ────────────────────
@@ -79,7 +80,15 @@ grievances = Table(
     Column("source", String(32), nullable=False, default="Manual"),
     # PII — see the retention note in the plan before exporting any of this.
     Column("complainant_name", String(120)),
+    # Guardian (S/o · D/o · W/o). relation is one of Father/Mother/"" — kept
+    # separate from the name so a letter can address "पिता श्री …" correctly.
+    Column("guardian_name", String(120)),
+    Column("guardian_relation", String(16)),
+    Column("contact_number", String(20)),
     Column("village", String(120)),
+    # Operator-editable routing chain; defaults to the category's SCHEMA chain
+    # but can be overridden per-case at capture time.
+    Column("jurisdiction", Text),
     Column("summary", Text),
     Column("transcription", Text),
     Column("confidence", Float),
@@ -268,6 +277,20 @@ def get_engine():
     # use server-side prepared statements by default. Pool stays small so
     # several app instances cannot exhaust the tenant's client slots.
     is_pgbouncer = ":6543" in url or "pooler.supabase.com" in url
+
+    # SQLAlchemy 2.x on Python 3.12 resolves a bare 'postgresql://' URL to
+    # the psycopg v3 driver when it is present in the environment, raising:
+    #   ModuleNotFoundError: No module named 'psycopg'
+    # We ship psycopg2-binary, not psycopg v3, so force the dialect explicitly.
+    # Rewrite any variant (postgres, postgresql, +psycopg, +psycopg3)
+    # → postgresql+psycopg2.
+    import re as _re
+    url = _re.sub(
+        r'^(postgres(?:ql)?)(\+psycopg(?:3)?)?://',
+        'postgresql+psycopg2://',
+        url,
+    )
+
     return create_engine(
         url,
         poolclass=QueuePool,
@@ -284,10 +307,75 @@ def backend() -> str:
     return get_engine().dialect.name
 
 
+# Columns added after the table first shipped. metadata.create_all() only
+# creates absent *tables*, never absent *columns*, so an existing ngis.db or
+# Supabase table needs an explicit ADD COLUMN. Type given per dialect since
+# SQLite and Postgres spell them differently.
+_ADDED_COLUMNS = {
+    "guardian_name":     {"sqlite": "VARCHAR(120)", "postgresql": "VARCHAR(120)"},
+    "guardian_relation": {"sqlite": "VARCHAR(16)",  "postgresql": "VARCHAR(16)"},
+    "contact_number":    {"sqlite": "VARCHAR(20)",  "postgresql": "VARCHAR(20)"},
+    "jurisdiction":      {"sqlite": "TEXT",         "postgresql": "TEXT"},
+}
+
+
+def _ensure_columns(eng) -> None:
+    """Add any columns that post-date an existing grievances table.
+
+    ADD COLUMN is supported by both SQLite and Postgres and is a cheap
+    metadata-only change for a nullable column, so this is safe to run on
+    every process start.
+    """
+    from sqlalchemy import inspect as _inspect
+    dialect = eng.dialect.name  # 'sqlite' | 'postgresql'
+    existing = {c["name"] for c in _inspect(eng).get_columns("grievances")}
+    missing = [c for c in _ADDED_COLUMNS if c not in existing]
+    if not missing:
+        return
+    with eng.begin() as cx:
+        for col in missing:
+            coltype = _ADDED_COLUMNS[col].get(dialect, "TEXT")
+            cx.exec_driver_sql(
+                f"ALTER TABLE grievances ADD COLUMN {col} {coltype}")
+
+
+# Tables reachable through Supabase's public PostgREST API. Without RLS, the
+# anon/authenticated API roles can read and write every row — and these hold
+# citizen PII (name, contact, guardian). This app never uses those roles: it
+# connects as the table owner over the pooler, which BYPASSES RLS, so enabling
+# RLS with no policies is a deny-all for the public API while leaving the app
+# untouched. Closes the Supabase advisor's "RLS Disabled in Public" criticals.
+_RLS_TABLES = ("grievances", "status_history")
+
+
+def _enforce_rls(eng) -> None:
+    """Enable row-level security on the public tables (Postgres only).
+
+    SQLite has no concept of RLS, so this is a no-op there. `ENABLE ROW LEVEL
+    SECURITY` is idempotent — re-running when it is already on does nothing.
+    """
+    if eng.dialect.name != "postgresql":
+        return
+    try:
+        with eng.begin() as cx:
+            for tbl in _RLS_TABLES:
+                # Identifiers are hardcoded constants, never user input.
+                cx.exec_driver_sql(
+                    f"ALTER TABLE public.{tbl} ENABLE ROW LEVEL SECURITY")
+    except Exception:
+        # A least-privilege connection role may lack ALTER on the table; never
+        # let a hardening step take the whole app down. The advisor will still
+        # flag it, which is the correct signal to fix the grant.
+        pass
+
+
 @st.cache_resource
 def init_schema() -> bool:
     """Create tables/indexes if absent. Idempotent; runs once per process."""
-    metadata.create_all(get_engine())
+    eng = get_engine()
+    metadata.create_all(eng)
+    _ensure_columns(eng)
+    _enforce_rls(eng)
     return True
 
 
@@ -353,11 +441,19 @@ def _compute_days_open(df: pd.DataFrame) -> pd.DataFrame:
 # letter transcription, which can be kilobytes per row — selecting it here
 # dominated load time (1.1s vs 0.2s at 100k rows) and memory for no benefit.
 # Fetch the heavy text per-case with load_case_detail() instead.
+# complainant_name/village are light String columns (unlike transcription),
+# so pulling them in is cheap and powers the applicant search + register
+# display. created_at surfaces the "date registered" (system entry), distinct
+# from filed_on ("date on the letter").
 _LIST_COLS = (
     grievances.c.id, grievances.c.case_no, grievances.c.filed_on,
     grievances.c.category, grievances.c.department, grievances.c.block,
     grievances.c.priority, grievances.c.status, grievances.c.source,
     grievances.c.is_demo, grievances.c.resolved_on,
+    grievances.c.complainant_name, grievances.c.village, grievances.c.created_at,
+    grievances.c.summary,
+    grievances.c.guardian_name, grievances.c.guardian_relation,
+    grievances.c.contact_number,
 )
 
 
@@ -375,7 +471,9 @@ def load_grievances(include_demo: bool = True) -> pd.DataFrame:
 
     if df.empty:
         cols = ["ID", "Date", "Category", "Department", "Block", "Priority",
-                "Status", "Days_Open", "Source", "db_id", "is_demo"]
+                "Status", "Days_Open", "Source", "db_id", "is_demo",
+                "Applicant", "Village", "Registered", "Summary",
+                "Guardian", "GuardianRelation", "Contact"]
         return pd.DataFrame({c: pd.Series(dtype="object") for c in cols})
 
     df = _compute_days_open(df)
@@ -384,8 +482,21 @@ def load_grievances(include_demo: bool = True) -> pd.DataFrame:
         "case_no": "ID", "filed_on": "Date", "category": "Category",
         "department": "Department", "block": "Block", "priority": "Priority",
         "status": "Status", "source": "Source", "id": "db_id",
+        "complainant_name": "Applicant", "village": "Village",
+        "created_at": "Registered", "summary": "Summary",
+        "guardian_name": "Guardian", "guardian_relation": "GuardianRelation",
+        "contact_number": "Contact",
     })
     df["Date"] = pd.to_datetime(df["Date"]).dt.strftime("%Y-%m-%d")
+    # created_at is stored UTC; show the IST calendar date it was registered on.
+    df["Registered"] = (pd.to_datetime(df["Registered"], utc=True)
+                        .dt.tz_convert("Asia/Kolkata").dt.strftime("%Y-%m-%d"))
+    df["Applicant"] = df["Applicant"].fillna("—")
+    df["Village"] = df["Village"].fillna("—")
+    df["Summary"] = df["Summary"].fillna("—")
+    df["Guardian"] = df["Guardian"].fillna("—")
+    df["GuardianRelation"] = df["GuardianRelation"].fillna("")
+    df["Contact"] = df["Contact"].fillna("—")
     return df
 
 
@@ -403,6 +514,15 @@ def load_case_detail(grievance_db_id: int) -> dict:
     with get_engine().connect() as cx:
         row = cx.execute(stmt).mappings().first()
     return dict(row) if row else {}
+
+
+def case_db_id(case_no: str):
+    """Resolve a case number back to its primary key (None if not found)."""
+    if not case_no:
+        return None
+    stmt = select(grievances.c.id).where(grievances.c.case_no == str(case_no))
+    with get_engine().connect() as cx:
+        return cx.execute(stmt).scalar_one_or_none()
 
 
 def case_options(include_demo: bool = True, only_open: bool = True,
@@ -424,6 +544,32 @@ def case_options(include_demo: bool = True, only_open: bool = True,
         return pd.DataFrame(cx.execute(stmt).mappings().all())
 
 
+def find_duplicates(complainant_name: str, category: str,
+                    block: str | None = None, open_only: bool = True,
+                    limit: int = 20) -> list[dict]:
+    """Existing grievances that look like the same complaint from the same
+    person — same applicant (case-insensitive) and same category (and block,
+    when given). Read-only; the caller decides whether to warn or block.
+    Returns a list of dicts (empty when nothing matches or name is blank)."""
+    name = (complainant_name or "").strip()
+    if not name or not category:
+        return []
+    init_schema()
+    stmt = (select(grievances.c.case_no, grievances.c.filed_on,
+                   grievances.c.category, grievances.c.block,
+                   grievances.c.status, grievances.c.summary)
+            .where(grievances.c.is_demo.is_(False))
+            .where(grievances.c.complainant_name.ilike(name))
+            .where(grievances.c.category == category))
+    if block and block != "Unknown":
+        stmt = stmt.where(grievances.c.block == block)
+    if open_only:
+        stmt = stmt.where(grievances.c.status.in_(OPEN_STATUSES))
+    stmt = stmt.order_by(grievances.c.id.desc()).limit(limit)
+    with get_engine().connect() as cx:
+        return [dict(r) for r in cx.execute(stmt).mappings().all()]
+
+
 # ── writes ────────────────────────────────────────────────────────────────
 def insert_grievance(payload: dict, *, is_demo: bool = False) -> str:
     """Insert one grievance, returning its assigned case number.
@@ -441,7 +587,11 @@ def insert_grievance(payload: dict, *, is_demo: bool = False) -> str:
         "status": normalise_status(payload.get("status") or payload.get("Status") or "Open"),
         "source": str(payload.get("source") or payload.get("Source") or "Manual"),
         "complainant_name": payload.get("complainant_name"),
+        "guardian_name": payload.get("guardian_name"),
+        "guardian_relation": payload.get("guardian_relation"),
+        "contact_number": payload.get("contact_number"),
         "village": payload.get("village"),
+        "jurisdiction": payload.get("jurisdiction"),
         "summary": payload.get("summary"),
         "transcription": payload.get("transcription"),
         "confidence": payload.get("confidence"),
@@ -453,18 +603,39 @@ def insert_grievance(payload: dict, *, is_demo: bool = False) -> str:
     if row["status"] == "Resolved":
         row["resolved_on"] = row["filed_on"]
 
+    # Serial number: NLD/<year>/<running>, the running number restarting at
+    # 0001 each calendar year (per the office's register convention). The year
+    # follows filed_on so the number matches the date printed on the ticket.
+    # The count is racy in theory, but case_no is UNIQUE, so a colliding
+    # concurrent writer trips the constraint and we simply recompute.
+    year = row["filed_on"].year
+    prefix = f"NLD/{year}/"
     eng = get_engine()
-    with eng.begin() as cx:
-        new_id = cx.execute(insert(grievances).values(**row)).inserted_primary_key[0]
-        case_no = f"NLD-{new_id:05d}"
-        cx.execute(update(grievances)
-                   .where(grievances.c.id == new_id)
-                   .values(case_no=case_no))
-        cx.execute(insert(status_history).values(
-            grievance_id=new_id, from_status=None, to_status=row["status"],
-            note="Case registered", changed_by=payload.get("changed_by", "operator"),
-            changed_at=datetime.utcnow(),
-        ))
+    for _attempt in range(5):
+        try:
+            with eng.begin() as cx:
+                new_id = cx.execute(
+                    insert(grievances).values(**row)).inserted_primary_key[0]
+                seq = cx.execute(
+                    select(func.count()).select_from(grievances)
+                    .where(grievances.c.is_demo.is_(False))
+                    .where(grievances.c.case_no.like(f"{prefix}%"))
+                ).scalar_one()  # excludes the row just inserted (case_no NULL)
+                case_no = f"{prefix}{seq + 1:04d}"
+                cx.execute(update(grievances)
+                           .where(grievances.c.id == new_id)
+                           .values(case_no=case_no))
+                cx.execute(insert(status_history).values(
+                    grievance_id=new_id, from_status=None, to_status=row["status"],
+                    note="Case registered",
+                    changed_by=payload.get("changed_by", "operator"),
+                    changed_at=datetime.utcnow(),
+                ))
+            break
+        except IntegrityError:
+            if _attempt == 4:
+                raise
+            continue  # another writer took this number; recompute and retry
 
     load_grievances.clear()
     return case_no
