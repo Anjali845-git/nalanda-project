@@ -137,7 +137,7 @@ def test_photo_read_sorted_and_deadlined():
     assert l["priority"] == "High"           # "पानी नहीं" is an urgent phrase
     assert l["case_no"].startswith("HLS-")
     assert l["complainant_name"] == "रामेश्वर प्रसाद"
-    assert date.fromisoformat(l["due_on"]) <= date.today() + timedelta(days=3)
+    assert date.fromisoformat(l["due_on"]) <= m.ist_date() + timedelta(days=3)
 
 
 def test_without_ai_key_letter_waits_for_typing():
@@ -187,8 +187,8 @@ def test_today_view_lists_overdue_first():
     a = c.post("/api/letters/typed", json={"text": "बिजली नहीं है ट्रांसफार्मर जल गया"}).json()["id"]
     b = c.post("/api/letters/typed", json={"text": "स्कूल में शिक्षक नहीं आते पढ़ाई नहीं होती"}).json()["id"]
     with session_scope() as db:
-        db.get(m.Letter, b).due_on = date.today() - timedelta(days=2)
-        db.get(m.Letter, a).due_on = date.today() + timedelta(days=2)
+        db.get(m.Letter, b).due_on = m.ist_date() - timedelta(days=2)
+        db.get(m.Letter, a).due_on = m.ist_date() + timedelta(days=2)
     ids = [l["id"] for l in c.get("/api/letters?view=today").json()]
     assert ids[0] == b and a in ids
     s = c.get("/api/summary").json()
