@@ -36,7 +36,7 @@ export type Me = {
 };
 
 export type Letter = {
-  id: number; case_no: string | null; state: "queued" | "reading" | "ready" | "needs_text" | "failed";
+  id: number; office_id: number; case_no: string | null; state: "queued" | "reading" | "ready" | "needs_text" | "failed";
   status: "Open" | "In Progress" | "Resolved"; priority: "High" | "Medium" | "Low";
   category: string | null; icon: string; department: string | null; block: string | null;
   village: string | null; complainant_name: string | null; summary_en: string | null;
@@ -45,6 +45,7 @@ export type Letter = {
   transcription?: string | null; complainant_phone?: string | null; letter_date?: string | null;
   ocr_confidence?: number | null; sort_confidence?: number | null;
   category_info?: { jurisdiction: string; central_schemes: string[]; bihar_schemes: string[]; sla_days: number } | null;
+  features?: Record<string, boolean>;
   history?: { field: string; old: string | null; new: string | null; at: string }[];
 };
 

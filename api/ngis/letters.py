@@ -6,11 +6,12 @@ from datetime import timedelta
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from . import features, learn
 from . import models as m
 from .config import settings
 from .deps import audit, emit
 from .ocr import OcrResult
-from .sorting import due_date, sort_letter
+from .sorting import category_info, due_date, sort_letter
 from .storage import storage
 
 
@@ -46,7 +47,15 @@ def apply_text(db: Session, letter: m.Letter, text: str, ocr: OcrResult | None =
         letter.summary_en = ocr.summary_en
         letter.letter_date = ocr.letter_date
         letter.ocr_confidence = ocr.legibility
-    letter.due_on = due_date(letter.received_at.date(), letter.category, letter.priority)
+    if features.enabled(db, letter.unit_id, "learning"):
+        hit = learn.suggest_category(db, letter)
+        if hit and hit != letter.category:
+            # A person sorted a near-identical letter this way. Follow them,
+            # but still ask for a check.
+            letter.category, letter.needs_review = hit, True
+            letter.department = category_info(hit)["department"]
+            audit(db, "letter.sorted_from_corrections", unit_id=letter.unit_id, target=str(letter.id))
+    letter.due_on = due_date(m.ist_date(letter.received_at), letter.category, letter.priority)
     letter.state = "ready"
     letter.error = None
     assign_case_no(db, letter)

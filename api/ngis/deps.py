@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import models as m
+from .config import settings
 from .database import SessionLocal, apply_tenant_scope
 from .security import digest, read_session_token
 
@@ -97,5 +98,6 @@ def emit(db: Session, unit_id: int, kind: str, letter_id: int | None = None) -> 
 
 
 def client_ip(request: Request) -> str:
-    fwd = request.headers.get("x-forwarded-for")
-    return fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else "?")
+    # The last hop is the one our own proxy wrote; earlier ones are client-supplied.
+    fwd = request.headers.get("x-forwarded-for") if settings.trust_proxy else None
+    return fwd.split(",")[-1].strip() if fwd else (request.client.host if request.client else "?")

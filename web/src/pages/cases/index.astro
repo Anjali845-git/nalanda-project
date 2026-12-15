@@ -10,7 +10,7 @@ const TABS = [
 
   <form id="search" class="mt-5" role="search">
     <label for="q" class="sr-only">Search</label>
-    <input id="q" type="search" class="field text-lg" placeholder="🔍 नाम, गाँव, केस नंबर से खोजें…" />
+    <input id="q" type="search" class="field text-lg" placeholder="🔍 नाम, गाँव, केस नंबर या समस्या लिखें…" />
   </form>
 
   <nav class="mt-4 flex gap-2 overflow-x-auto pb-1" aria-label="Views">
@@ -50,7 +50,13 @@ const TABS = [
       if (append && lastId) u.set("before_id", String(lastId));
       try {
         const rows = await api<Letter[]>(`/api/letters?${u}`);
-        const html = rows.map((l) => letterRow(l)).join("");
+        let html = rows.map((l) => letterRow(l)).join("");
+        if (q.length >= 2 && !append) {   // same meaning, different words
+          const asked = q, near = await api<Letter[]>(`/api/search?q=${encodeURIComponent(q.slice(0, 200))}`);
+          if (asked !== q) return;        // the person kept typing
+          const extra = near.filter((n) => !rows.some((r) => r.id === n.id));
+          if (extra.length) html += `<div class="label px-3 pb-1 pt-4">मिलते-जुलते · Similar</div>` + extra.map((l) => letterRow(l)).join("");
+        }
         list.innerHTML = append ? list.innerHTML + html
           : html || emptyState("🍃", "कुछ नहीं मिला", q ? "No case matches that search" : "Nothing here right now");
         lastId = rows.at(-1)?.id;

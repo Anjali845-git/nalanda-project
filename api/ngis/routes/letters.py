@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
+from .. import features
 from .. import models as m
 from ..config import settings
 from ..deps import Principal, audit, current_device, current_principal, emit, ensure_visible, get_db
@@ -42,7 +43,7 @@ def _parse_ts(value: str | None) -> datetime:
     return min(ts, m.utcnow())
 
 
-async def _store_photo(db: Session, *, unit_id: int, file: UploadFile, client_uuid: str | None,
+def _store_photo(db: Session, *, unit_id: int, file: UploadFile, client_uuid: str | None,
                        captured_at: str | None, source: str, device_id: int | None,
                        user_id: int | None) -> tuple[m.Letter, bool]:
     cid = _parse_uuid(client_uuid)
@@ -50,7 +51,7 @@ async def _store_photo(db: Session, *, unit_id: int, file: UploadFile, client_uu
                                                 m.Letter.client_uuid == cid))
     if existing:  # offline re-send of a photo we already have
         return existing, False
-    raw = await file.read(settings.max_upload_mb * 1024 * 1024 + 1)
+    raw = file.file.read(settings.max_upload_mb * 1024 * 1024 + 1)
     if len(raw) > settings.max_upload_mb * 1024 * 1024:
         raise HTTPException(413, f"Photo is larger than {settings.max_upload_mb} MB")
     try:
@@ -70,7 +71,7 @@ async def _store_photo(db: Session, *, unit_id: int, file: UploadFile, client_uu
 
 
 def letter_out(l: m.Letter, full: bool = False) -> dict:
-    today = date.today()
+    today = m.ist_date()
     d = {
         "id": l.id, "case_no": l.case_no, "state": l.state, "source": l.source,
         "status": l.status, "priority": l.priority, "category": l.category,
@@ -96,22 +97,22 @@ def letter_out(l: m.Letter, full: bool = False) -> dict:
 
 # ---------------------------------------------------------------- capture
 @router.post("/capture", status_code=201)
-async def capture_from_phone(file: UploadFile = File(...), client_uuid: str | None = Form(None),
+def capture_from_phone(file: UploadFile = File(...), client_uuid: str | None = Form(None),
                              captured_at: str | None = Form(None),
                              dev: m.Device = Depends(current_device), db: Session = Depends(get_db)):
-    letter, created = await _store_photo(db, unit_id=dev.unit_id, file=file, client_uuid=client_uuid,
+    letter, created = _store_photo(db, unit_id=dev.unit_id, file=file, client_uuid=client_uuid,
                                          captured_at=captured_at, source="phone",
                                          device_id=dev.id, user_id=None)
     return {"id": letter.id, "created": created}
 
 
 @router.post("/letters/upload", status_code=201)
-async def upload_from_desktop(file: UploadFile = File(...), client_uuid: str | None = Form(None),
+def upload_from_desktop(file: UploadFile = File(...), client_uuid: str | None = Form(None),
                               office_id: int | None = Form(None),
                               p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
     unit_id = office_id or p.user.unit_id
     ensure_visible(p, unit_id)
-    letter, created = await _store_photo(db, unit_id=unit_id, file=file, client_uuid=client_uuid,
+    letter, created = _store_photo(db, unit_id=unit_id, file=file, client_uuid=client_uuid,
                                          captured_at=None, source="desktop", device_id=None,
                                          user_id=p.user.id)
     return {"id": letter.id, "created": created}
@@ -142,10 +143,10 @@ def _scoped(p: Principal):
 
 @router.get("/summary")
 def summary(p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
-    today = date.today()
+    today = m.ist_date()
     base = select(func.count()).select_from(m.Letter).where(m.Letter.unit_id.in_(p.unit_ids))
     open_ = base.where(m.Letter.status != "Resolved", m.Letter.state == "ready")
-    start_of_day = datetime.combine(today, datetime.min.time())
+    start_of_day = datetime.combine(today, datetime.min.time()) - m.IST
     return {
         "today_new": db.scalar(base.where(m.Letter.received_at >= start_of_day)),
         "due_soon": db.scalar(open_.where(m.Letter.due_on >= today,
@@ -167,7 +168,7 @@ def list_letters(view: str = Query("today", pattern="^(today|open|overdue|needs_
                  category: str | None = None,
                  limit: int = Query(50, ge=1, le=200), before_id: int | None = None,
                  p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
-    today = date.today()
+    today = m.ist_date()
     stmt = _scoped(p)
     open_ready = (m.Letter.status != "Resolved") & (m.Letter.state == "ready")
     if view == "today":  # the work list: overdue + due soon, most urgent first
@@ -213,6 +214,7 @@ def get_letter(letter_id: int, p: Principal = Depends(current_principal), db: Se
     history = db.scalars(select(m.Correction).where(m.Correction.letter_id == letter.id)
                          .order_by(m.Correction.at.desc()).limit(50)).all()
     out = letter_out(letter, full=True)
+    out["features"] = features.for_unit(db, letter.unit_id)
     out["history"] = [{"field": c.field, "old": c.old_value, "new": c.new_value, "at": c.at}
                       for c in history]
     return out
@@ -268,14 +270,14 @@ def update_letter(letter_id: int, body: LetterPatch, p: Principal = Depends(curr
         letter.category = cat
         letter.department = category_info(cat)["department"]
         letter.needs_review = False
-        letter.due_on = due_date(letter.received_at.date(), cat, letter.priority)
+        letter.due_on = due_date(m.ist_date(letter.received_at), cat, letter.priority)
     if "priority" in changes:
         pr = changes.pop("priority")
         if pr not in m.PRIORITIES:
             raise HTTPException(422, "Unknown priority")
         record("priority", letter.priority, pr)
         letter.priority = pr
-        letter.due_on = due_date(letter.received_at.date(), letter.category, pr)
+        letter.due_on = due_date(m.ist_date(letter.received_at), letter.category, pr)
     if "status" in changes:
         st = changes.pop("status")
         if st not in m.CASE_STATUSES:

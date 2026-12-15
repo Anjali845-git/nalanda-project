@@ -1,0 +1,71 @@
+---
+import Base from "../../layouts/Base.astro";
+---
+<Base title="अग्रेषण पत्र">
+  <div class="no-print">
+    <a id="back" href="/" class="text-[15px] font-semibold text-ink-mute hover:text-ink">← वापस · Back</a>
+    <div class="mt-4 flex flex-wrap items-center gap-2">
+      <select id="lang" class="field !w-auto" aria-label="Language"><option value="hi">हिंदी</option><option value="en">English</option></select>
+      <select id="officer" class="field !w-auto max-w-full" aria-label="Officer"></select>
+      <button id="print" class="btn-primary ml-auto">🖨 प्रिंट / PDF</button>
+    </div>
+    <p class="mt-2 text-[15px] text-ink-mute">पत्र पर क्लिक करके कुछ भी बदल सकते हैं। PDF के लिए प्रिंट में “Save as PDF” चुनें।</p>
+  </div>
+  <article id="sheet" contenteditable="true" spellcheck="false" aria-label="Forwarding letter, editable"
+    class="mx-auto mt-5 min-h-[297mm] max-w-[210mm] bg-white p-[12mm] text-black shadow-lg sm:p-[20mm]"></article>
+
+  <style is:global>
+    @media print {
+      header, .no-print { display: none !important; }
+      @page { size: A4; margin: 20mm; }
+      html, body { background: #fff !important; }
+      main { padding: 0 !important; max-width: none !important; }
+      #sheet { margin: 0 !important; padding: 0 !important; box-shadow: none !important; max-width: none !important; min-height: 0 !important; }
+    }
+  </style>
+  <script>
+    import { api, esc, toast, type Letter } from "../../lib/api";
+    const $ = (id: string) => document.getElementById(id)!;
+    const params = new URLSearchParams(location.search);
+    const id = Number(params.get("id"));
+    ($("back") as HTMLAnchorElement).href = `/case/?id=${id}`;
+    const lang = $("lang") as HTMLSelectElement, officer = $("officer") as HTMLSelectElement;
+    let edited = false;
+
+    async function draw() {
+      const f = await api(`/api/letters/${id}/forwarding?lang=${lang.value}${officer.value ? "&officer_id=" + officer.value : ""}`);
+      $("sheet").innerHTML = `
+        <div class="text-center"><div class="text-2xl font-bold">${esc(f.office)}</div><div>${esc(f.gov)}</div></div>
+        <hr class="my-4 border-black" />
+        <div class="flex justify-between gap-4"><span>${esc(f.ref)}</span><span>${esc(f.date)}</span></div>
+        <div class="mt-6">${f.to.map((t: string, i: number) => `<div class="${i ? "pl-8" : ""}">${esc(t)}</div>`).join("")}</div>
+        <p class="mt-6 font-bold">${esc(f.subject)}</p>
+        <div class="mt-4 whitespace-pre-wrap leading-relaxed">${esc(f.body)}</div>
+        <div class="mt-14 text-right">${f.sign.map((t: string) => `<div class="min-h-6">${esc(t)}</div>`).join("")}</div>`;
+      edited = false;
+    }
+    async function redraw(this: HTMLSelectElement) {
+      if (edited && !confirm("आपके बदलाव हट जाएँगे। आगे बढ़ें? · Your edits will be lost.")) {
+        this.value = this.dataset.was ?? ""; return;
+      }
+      this.dataset.was = this.value;
+      await draw().catch((e) => toast(e.message, "err"));
+    }
+    $("sheet").addEventListener("input", () => (edited = true));
+    lang.addEventListener("change", redraw); officer.addEventListener("change", redraw);
+    $("print").addEventListener("click", async () => {
+      await api(`/api/letters/${id}/contacts`, { method: "POST", json: { kind: "print", officer_id: Number(officer.value) || null } }).catch(() => {});
+      window.print();
+    });
+
+    Promise.all([api<Letter>(`/api/letters/${id}`), api<any[]>("/api/officers")]).then(([l, os]) => {
+      const mine = os.filter((o) => o.office_id === l.office_id)
+        .sort((a, b) => Number(b.category === l.category) - Number(a.category === l.category));
+      officer.innerHTML = `<option value="">${esc(l.department ?? "—")}</option>` +
+        mine.map((o) => `<option value="${o.id}">${esc(o.name)} · ${esc(o.designation)}</option>`).join("");
+      officer.value = params.get("officer") ?? String(mine.find((o) => o.category === l.category)?.id ?? "");
+      lang.dataset.was = lang.value; officer.dataset.was = officer.value;
+      return draw();
+    }).catch((e) => ($("sheet").textContent = e.message));
+  </script>
+</Base>

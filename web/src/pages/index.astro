@@ -81,6 +81,7 @@ import Base from "../layouts/Base.astro";
             <li>जो लिंक आए उसे खोलें — बस, फ़ोन जुड़ गया</li>
             <li>पत्र की फ़ोटो लें — यहाँ अपने आप आ जाएगी</li>
           </ol>
+          <p id="local-warn" class="mt-3 hidden rounded-lg bg-saffron/20 px-3 py-2 text-[15px] font-semibold text-madder">यह QR अभी सिर्फ़ इसी कंप्यूटर पर चलेगा (localhost)। फ़ोन के लिए वेबसाइट का असली HTTPS पता चाहिए।</p>
           <p id="phones-linked" class="mt-3 hidden rounded-lg bg-leaf/10 px-3 py-2 text-[15px] font-semibold text-leaf"></p>
           <p class="mt-3 text-sm text-ink-mute">QR <span id="qr-exp">15</span> मिनट तक चलेगा · one-time code</p>
         </div>
@@ -104,6 +105,7 @@ import Base from "../layouts/Base.astro";
 
   <script>
     import QRCode from "qrcode";
+    import { addMic } from "../lib/voice";
     import { api, getMe, toast, type Letter } from "../lib/api";
     import { emptyState, letterRow } from "../lib/render";
 
@@ -166,6 +168,7 @@ import Base from "../layouts/Base.astro";
     const dlg = $("add") as HTMLDialogElement;
     $("open-add").addEventListener("click", async () => {
       dlg.showModal();
+      $("local-warn").classList.toggle("hidden", !["localhost", "127.0.0.1"].includes(location.hostname));
       try {
         const [pair, devices] = await Promise.all([
           api("/api/devices/pair", { method: "POST", json: {} }), api<any[]>("/api/devices"),
@@ -196,7 +199,8 @@ import Base from "../layouts/Base.astro";
       }
       (e.target as HTMLInputElement).value = "";
     });
-    $("show-type").addEventListener("click", () => { $("type-form").classList.remove("hidden"); ($("type-text") as HTMLTextAreaElement).focus(); });
+    $("show-type").addEventListener("click", () => {
+      api("/api/features").then((f) => f.voice && addMic($("type-text") as HTMLTextAreaElement)).catch(() => {}); $("type-form").classList.remove("hidden"); ($("type-text") as HTMLTextAreaElement).focus(); });
     $("type-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const ta = $("type-text") as HTMLTextAreaElement;

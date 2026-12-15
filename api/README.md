@@ -1,4 +1,4 @@
-# NGIS Phase 1 — office website + phone camera
+# NGIS — office website + phone camera
 
 The new NGIS: a website for SDO offices, plus a phone camera page that sends
 letter photos straight to the office computer. Lives beside the Streamlit demo
@@ -41,6 +41,14 @@ Tests: `cd api && .venv/bin/python -m pytest -q`
 | Deadlines | Per-category target days in `ngis/sorting.py` (**placeholders: confirm with the pilot office**). |
 | Live updates | Server-Sent Events from an `events` table, so it works with many servers. |
 | Privacy | Photo EXIF/GPS stripped on upload; audit log of every action (no letter text); personal data erased `NGIS_RETENTION_DAYS` after a case is resolved; PII masking helper in `ngis/pii.py`. |
+| Take action | Officer directory per office; editable Hindi/English forwarding letter (print or save as PDF from the browser); call, email and WhatsApp buttons. These open the person's own apps: NGIS records that contact was *started*, not whether it got through. |
+| Same problem | Open letters about one issue are suggested, and a person confirms the link. Text similarity runs locally (`ngis/similar.py`): concept folding + TF-IDF, **not** neural embeddings. |
+| Learning | A new letter that closely matches one the office already sorted by hand follows that decision, and is flagged for a check. No model is trained; nothing crosses offices. |
+| Accuracy | `GET /api/accuracy`: share of *checked* letters sorted right first time. `python -m ngis.evals` is a 30-letter **synthetic** regression set, not real-world accuracy. |
+| Switches | Per-office features in `ngis/features.py`. Voice typing is off by default: in Chrome the audio goes to Google. |
+
+New tables are created on start, but there is no migration tool yet: changing an
+existing table's columns needs a manual `ALTER TABLE`.
 
 ## Production settings (env vars)
 
@@ -50,5 +58,6 @@ Tests: `cd api && .venv/bin/python -m pytest -q`
 | `NGIS_JWT_SECRET` | Long random string |
 | `GEMINI_API_KEY` | Paid-tier key (the free tier may use data for training) |
 | `NGIS_SECURE_COOKIES=1` | Behind HTTPS |
+| `NGIS_TRUST_PROXY=1` | Only behind your own proxy, so login limits see real client IPs |
 | `NGIS_INLINE_WORKER=0` | Then run `python -m ngis.worker` as its own process(es) |
 | `NGIS_MEDIA_DIR` | Photo storage folder (swap in object storage for many offices) |

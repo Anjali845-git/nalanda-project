@@ -10,6 +10,34 @@ import Base from "../../layouts/Base.astro";
     <div id="devices" class="mt-4 divide-y divide-hair"></div>
   </section>
 
+  <section id="officers" class="card mt-6 scroll-mt-24 p-5 sm:p-6">
+    <h2 class="text-xl font-bold">☎ विभाग के अधिकारी · Officers</h2>
+    <p class="text-ink-mute">एक बार जोड़ें — फिर हर मामले में कॉल, पत्र और ईमेल एक क्लिक में।</p>
+    <div id="officer-list" class="mt-4 divide-y divide-hair"></div>
+    <details class="mt-5 rounded-xl border border-dashed border-hair p-4">
+      <summary class="cursor-pointer font-semibold text-terracotta">+ अधिकारी जोड़ें · Add an officer</summary>
+      <form id="add-officer" class="mt-4 grid gap-3 sm:grid-cols-2">
+        <select name="category" class="field" id="officer-cat" aria-label="Department"></select>
+        <input name="name" class="field" placeholder="नाम · Name" required minlength="2" />
+        <input name="designation" class="field" placeholder="पद · e.g. JE, PHED" required minlength="2" />
+        <input name="phone" class="field" placeholder="फ़ोन · Phone" inputmode="tel" />
+        <input name="email" type="email" class="field" placeholder="ईमेल · Email (optional)" />
+        <select name="office_id" class="field hidden" id="officer-office" aria-label="Office"></select>
+        <button class="btn-primary sm:col-span-2">जोड़ें · Add</button>
+      </form>
+    </details>
+  </section>
+
+  <section class="card mt-6 p-5 sm:p-6">
+    <h2 class="text-xl font-bold">🎯 छँटाई कितनी सही? · Sorting accuracy</h2>
+    <div id="accuracy" class="mt-2"></div>
+  </section>
+
+  <section id="switches-card" class="card mt-6 hidden p-5 sm:p-6">
+    <h2 class="text-xl font-bold">🎛 सुविधाएँ · Features</h2>
+    <div id="switches" class="mt-3 divide-y divide-hair"></div>
+  </section>
+
   <section id="people-card" class="card mt-6 hidden p-5 sm:p-6">
     <h2 class="text-xl font-bold">👥 लोग · People</h2>
     <div id="people" class="mt-4 divide-y divide-hair"></div>
@@ -43,7 +71,7 @@ import Base from "../../layouts/Base.astro";
   </section>
 
   <script>
-    import { api, esc, fmtDate, getMe, toast } from "../../lib/api";
+    import { api, catHi, esc, fmtDate, getMe, toast } from "../../lib/api";
     const $ = (id: string) => document.getElementById(id)!;
     const ROLE: Record<string, string> = { admin: "ज़िला एडमिन", sdo: "SDO", clerk: "क्लर्क" };
 
@@ -83,19 +111,71 @@ import Base from "../../layouts/Base.astro";
       const os = await api<any[]>("/api/offices");
       const subs = os.filter((o) => o.kind === "subdivision");
       $("offices").innerHTML = subs.map((o) => `<div class="rounded-xl bg-parchment px-4 py-3"><b>${esc(o.name_hi ?? o.name)}</b> <span class="text-ink-mute">${esc(o.name)} · ${esc(o.code)}</span></div>`).join("");
-      $("office-select").innerHTML = subs.map((o) => `<option value="${o.id}">${esc(o.name)} (${esc(o.code)})</option>`).join("");
+      $("officer-office").innerHTML = $("office-select").innerHTML = subs.map((o) => `<option value="${o.id}">${esc(o.name)} (${esc(o.code)})</option>`).join("");
+    }
+
+    async function loadOfficers() {
+      const os = await api<any[]>("/api/officers");
+      $("officer-list").innerHTML = os.map((o) => `
+        <div class="flex items-center gap-3 py-3"><span class="chip bg-ink/5">${esc(catHi(o.category))}</span>
+          <div class="min-w-0 flex-1"><div class="font-semibold">${esc(o.name)} <span class="font-normal text-ink-mute">· ${esc(o.designation)}</span></div>
+            <div class="truncate text-sm text-ink-mute">${esc([o.phone, o.email].filter(Boolean).join(" · ") || "—")}</div></div>
+          <button data-rm="${o.id}" class="btn-quiet !min-h-10 !px-3 text-[15px] text-madder">हटाएँ</button></div>`).join("")
+        || `<p class="py-3 text-ink-mute">अभी कोई अधिकारी नहीं जोड़ा।</p>`;
+      document.querySelectorAll<HTMLButtonElement>("[data-rm]").forEach((b) => b.addEventListener("click", async () => {
+        if (!confirm("यह अधिकारी हटाएँ?")) return;
+        await api(`/api/officers/${b.dataset.rm}/remove`, { method: "POST" }); loadOfficers();
+      }));
+    }
+
+    async function loadAccuracy() {
+      const a = await api("/api/accuracy");
+      $("accuracy").innerHTML = a.checked
+        ? `<p><b class="text-3xl">${a.percent}%</b> <span class="text-ink-mute">— जाँचे गए ${a.checked} में से ${a.right} सही · ${a.days} दिन, कुल ${a.letters} पत्र</span></p>
+           ${a.checked < 30 ? `<p class="mt-1 text-[15px] text-ink-mute">अभी कम पत्र जाँचे गए हैं — 30+ के बाद यह आँकड़ा भरोसेमंद होगा।</p>` : ""}
+           ${a.most_corrected.length ? `<p class="mt-1 text-[15px] text-ink-mute">सबसे ज़्यादा सुधार: ${a.most_corrected.map(([c, n]: [string, number]) => `${esc(catHi(c))} (${n})`).join(", ")}</p>` : ""}`
+        : `<p class="text-ink-mute">मामलों में “✓ हाँ, सही है” या “बदलें” दबाते रहें — यहाँ असली आँकड़ा दिखेगा।</p>`;
+    }
+
+    const SWITCH: Record<string, [string, string]> = {
+      duplicates: ["एक जैसी शिकायतें सुझाएँ · Same-problem suggestions", "एक ही समस्या के पत्र साथ दिखाता है"],
+      learning: ["आपके सुधारों से सीखें · Learn from corrections", "मिलते-जुलते नए पत्र वैसे ही छाँटता है"],
+      whatsapp: ["WhatsApp बटन", "भेजने से पहले WhatsApp में आप देखते हैं; नागरिक का नाम नहीं जाता"],
+      voice: ["🎤 बोलकर लिखें · Voice typing", "ध्यान दें: Chrome में आवाज़ Google को जाती है"],
+    };
+    async function loadSwitches() {
+      const f = await api("/api/features");
+      $("switches").innerHTML = Object.entries(SWITCH).map(([k, [t, d]]) => `
+        <label class="flex cursor-pointer items-center gap-4 py-3"><span class="flex-1"><b>${t}</b><br><span class="text-[15px] text-ink-mute">${d}</span></span>
+          <input type="checkbox" data-flag="${k}" ${f[k] ? "checked" : ""} class="size-6 accent-terracotta" /></label>`).join("");
+      document.querySelectorAll<HTMLInputElement>("[data-flag]").forEach((b) => b.addEventListener("change", async () => {
+        try { await api("/api/features", { method: "POST", json: { key: b.dataset.flag, enabled: b.checked } }); toast("✓ सहेजा · Saved"); }
+        catch (e: any) { b.checked = !b.checked; toast(e.message, "err"); }
+      }));
     }
 
     getMe().then(async (me) => {
-      await loadDevices();
+      const cs = await api<any[]>("/api/categories");
+      $("officer-cat").innerHTML = cs.map((c) => `<option value="${esc(c.category)}">${c.icon} ${esc(catHi(c.category))}</option>`).join("");
+      $("add-officer").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const form = e.target as HTMLFormElement, f = Object.fromEntries(new FormData(form)) as Record<string, string>;
+        try {
+          await api("/api/officers", { method: "POST", json: { ...f, office_id: Number(f.office_id) || null } });
+          form.reset(); toast("✓ जोड़ा गया · Added"); loadOfficers();
+        } catch (x: any) { toast(x.message, "err"); }
+      });
+      await Promise.all([loadDevices(), loadOfficers(), loadAccuracy()]);
       if (me.role === "clerk") return;
       $("people-card").classList.remove("hidden");
       $("role-select").innerHTML = (me.role === "admin" ? ["sdo", "clerk"] : ["clerk"])
         .map((r) => `<option value="${r}">${ROLE[r]}</option>`).join("");
       await loadPeople(me.id);
+      // Switches belong to one SDO office; a district admin has no letters of its own.
+      if (me.role === "sdo") { $("switches-card").classList.remove("hidden"); await loadSwitches(); }
       if (me.role === "admin") {
         $("offices-card").classList.remove("hidden");
-        $("office-select").classList.remove("hidden");
+        $("office-select").classList.remove("hidden"); $("officer-office").classList.remove("hidden");
         await loadOffices();
       }
       $("add-user").addEventListener("submit", async (e) => {

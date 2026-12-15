@@ -1,5 +1,6 @@
 # classifier.py
 import re
+import unicodedata
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -35,7 +36,7 @@ SCHEMA = {
         "central_schemes": ["Jal Jeevan Mission (JJM)", "National Rural Drinking Water Programme"],
         "bihar_schemes": ["Mukhyamantri Nishchay Har Ghar Nal-Ka-Jal Yojana", "Saat Nischay Part 1 & 2"],
         "keywords": {
-            "जल जीवन मिशन": 3, "हैंडपम्प": 3, "हैंडपंप": 3, "जलापूर्ति": 3,
+            "जल जीवन मिशन": 3, "चापाकल": 3, "हैंडपम्प": 3, "हैंडपंप": 3, "जलापूर्ति": 3,
             "drinking water": 3, "handpump": 3, "water supply": 3,
             "पेयजल": 3, "jal jeevan": 3, "pipe leakage": 3,
             "पानी": 2, "जल": 2, "नल": 2, "पम्प": 2, "बोरिंग": 2,
@@ -81,7 +82,7 @@ SCHEMA = {
         "central_schemes": ["SVAMITVA Scheme (Property Cards)", "Digital India Land Records Modernization (DILRMP)"],
         "bihar_schemes": ["Mukhyamantri Vas Sthal Kray Yojana", "Bihar Land Mutation Rules"],
         "keywords": {
-            "दाखिल खारिज": 3, "जमाबंदी": 3, "lpc": 3, "mutation": 3,
+            "कब्जा": 2, "दाखिल खारिज": 3, "जमाबंदी": 3, "lpc": 3, "mutation": 3,
             "encroachment": 3, "अतिक्रमण": 3, "land dispute": 3,
             "जमीन": 2, "भूमि": 2, "खाता": 2, "खसरा": 2,
             "पट्टा": 2, "land": 2, "plot": 2, "survey": 2,
@@ -111,7 +112,7 @@ SCHEMA = {
         "central_schemes": ["Revamped Distribution Sector Scheme (RDSS)", "Deen Dayal Upadhyaya Gram Jyoti Yojana"],
         "bihar_schemes": ["Har Ghar Bijli Nishchay Yojana", "Mukhyamantri Vidyut Upbhokta Sahayata Scheme"],
         "keywords": {
-            "ट्रांसफार्मर": 3, "transformer": 3, "bijli connection": 3,
+            "मीटर": 2, "ट्रांसफॉर्मर": 3, "ट्रांसफार्मर": 3, "transformer": 3, "bijli connection": 3,
             "load shedding": 3, "बिजली कटौती": 3, "meter reading": 3,
             "बिजली": 2, "लाइट": 2, "तार": 2, "खम्भा": 2,
             "electricity": 2, "light": 2, "wire": 2, "pole": 2, "meter": 2,
@@ -175,11 +176,16 @@ SCHEMA = {
     },
 }
 
+def _fold(text):
+    """Lower-case and drop the nukta dot, so ज़मीन and जमीन (people write both)
+    match the same keyword, however the dot was encoded."""
+    return unicodedata.normalize("NFD", text.lower()).replace("\u093c", "")
+
 def _score_text(text, keywords):
     score = 0.0
-    text_lower = text.lower()
+    text_lower = _fold(text)
     for kw, weight in keywords.items():
-        count = text_lower.count(kw.lower())
+        count = text_lower.count(_fold(kw))
         if count > 0:
             bonus = 1.5 if len(kw.split()) > 1 else 1.0
             score += weight * count * bonus
@@ -246,16 +252,27 @@ def _extract_village(text):
             return m.group(1).strip('.,।')
     return "Unknown"
 
+# \w does not match Devanagari vowel signs, so spell the script's range out.
+_NAME_WORD = r'[A-Za-z\u0900-\u0963]+'
+_NAME_END = {"है", "हूँ", "हूं", "ग्राम", "गाँव", "गांव", "पिता", "पति", "वार्ड", "से", "का", "की", "के", "ने", "को",
+             "and", "from", "of", "village"}
+
 def _extract_name(text):
     patterns = [
-        r'(?:मेरा नाम|मैं)\s+([\w\s]{3,25})',
-        r'(?:श्री|श्रीमती|सुश्री)\s+([\w\s]{3,25})',
-        r'(?:I am|My name is)\s+([A-Za-z\s]{3,25})',
+        r'मेरा नाम\s+',
+        r'(?:श्री|श्रीमती|सुश्री)\s+',
+        r'(?:I am|My name is)\s+',
     ]
     for p in patterns:
-        m = re.search(p, text, re.IGNORECASE)
+        m = re.search(rf'{p}({_NAME_WORD}(?:[ \t]+{_NAME_WORD}){{0,3}})', text, re.IGNORECASE)
         if m:
-            return ' '.join(m.group(1).strip().split()[:4])
+            words = []
+            for w in m.group(1).split():
+                if w.lower() in _NAME_END:
+                    break
+                words.append(w)
+            if words:
+                return ' '.join(words)
     return "Unknown"
 
 def _extract_date(text):

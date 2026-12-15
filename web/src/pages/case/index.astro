@@ -6,12 +6,77 @@ import Base from "../../layouts/Base.astro";
   <div id="root" class="mt-4"><div class="p-10 text-center"><span class="spinner"></span></div></div>
 
   <script>
+    import QRCode from "qrcode";
+    import { addMic } from "../../lib/voice";
     import { api, catEn, catHi, deadlineChip, esc, fmtDate, toast, type Letter } from "../../lib/api";
 
     const id = Number(new URLSearchParams(location.search).get("id"));
     const root = document.getElementById("root")!;
     let cats: { category: string; icon: string; sla_days: number }[] = [];
     let L: Letter;
+    type Officer = { id: number; category: string; name: string; designation: string; phone: string | null; email: string | null; office_id: number };
+    let officers: Officer[] = [];
+    let related: { linked: Letter[]; suggested: Letter[] } = { linked: [], suggested: [] };
+    let contacts: { kind: string; officer: string | null; by: string; at: string }[] = [];
+    const officer = () => officers.find((o) => o.office_id === L.office_id && o.category === L.category);
+    const KIND: Record<string, string> = { call: "📞 कॉल", print: "🖨 पत्र प्रिंट", whatsapp: "💬 WhatsApp", email: "✉ ईमेल" };
+
+    function actionsCard(l: Letter) {
+      const o = officer();
+      return `
+      <div class="card p-5 sm:p-6">
+        <div class="label mb-1">आगे भेजें · Take action</div>
+        ${o ? `<p class="mb-3"><b>${esc(o.name)}</b> <span class="text-ink-mute">· ${esc(o.designation)}</span></p>`
+            : `<p class="mb-3 text-[15px] text-ink-mute">इस विभाग का अधिकारी अभी नहीं जोड़ा। <a class="font-semibold text-terracotta underline" href="/team/#officers">अधिकारी जोड़ें</a></p>`}
+        <div class="grid grid-cols-2 gap-2">
+          <a href="/letter/?id=${l.id}" class="btn-primary">🖨 पत्र बनाएँ</a>
+          ${o?.phone ? `<button data-act="call" class="btn-quiet">📞 कॉल करें</button>` : ""}
+          ${o?.email ? `<button data-act="email" class="btn-quiet">✉ ईमेल</button>` : ""}
+          ${l.features?.whatsapp ? `<button data-act="whatsapp" class="btn-quiet">💬 WhatsApp</button>` : ""}
+        </div>
+        <div id="dial" class="mt-4 hidden items-center gap-4 rounded-xl bg-parchment p-4">
+          <canvas id="dial-qr" class="size-28 shrink-0 rounded-lg" aria-label="QR code to call from your phone"></canvas>
+          <div><div class="text-xl font-bold">${esc(o?.phone)}</div>
+          <p class="text-[15px] text-ink-dim">फ़ोन के कैमरे से स्कैन करें — नंबर अपने आप डायल होगा।</p></div>
+        </div>
+      </div>`;
+    }
+
+    function relatedCard() {
+      const row = (x: Letter, btn: string) => `
+        <div class="flex items-center gap-3 py-2.5"><a href="/case/?id=${x.id}" class="min-w-0 flex-1 hover:underline">
+          <b>${esc(x.case_no)}</b> <span class="text-ink-mute">· ${esc([x.village, x.complainant_name].filter(Boolean).join(" · "))}</span></a>${btn}</div>`;
+      const { linked, suggested } = related;
+      if (!linked.length && !suggested.length) return "";
+      return `
+      <div class="card p-5 sm:p-6">
+        ${linked.length ? `<p class="font-semibold">🔗 यही समस्या ${linked.length + 1} पत्रों में है · same problem</p>
+          <div class="divide-y divide-hair">${linked.map((x) => row(x, "")).join("")}</div>
+          <button id="unlink" class="mt-1 text-[15px] font-semibold text-ink-mute hover:text-madder">इस पत्र को अलग करें · separate</button>` : ""}
+        ${suggested.length ? `<p class="font-semibold text-indigo ${linked.length ? "mt-4" : ""}">क्या ये उसी समस्या के पत्र हैं? · Same problem?</p>
+          <div class="divide-y divide-hair">${suggested.map((x) => row(x, `<button data-link="${x.id}" class="btn-quiet !min-h-10 !px-3 text-[15px]">हाँ, जोड़ें</button>`)).join("")}</div>` : ""}
+      </div>`;
+    }
+
+    async function act(kind: string) {
+      const o = officer(), l = L;
+      // No complainant name or phone in messages that leave through other apps.
+      const msg = `${l.case_no}: ${catHi(l.category)} की शिकायत\nस्थान: ${[l.village, l.block].filter(Boolean).join(", ") || "—"}\nसमय सीमा: ${fmtDate(l.due_on)}\nकृपया कार्रवाई कर अवगत कराएँ।`;
+      const text = encodeURIComponent(msg);
+      const digits = (o?.phone ?? "").replace(/\D/g, "");
+      if (kind === "whatsapp") window.open(`https://wa.me/${digits.length === 10 ? "91" + digits : digits.length > 10 ? digits : ""}?text=${text}`, "_blank", "noopener");
+      if (kind === "email") location.href = `mailto:${o!.email}?subject=${encodeURIComponent("शिकायत " + l.case_no)}&body=${text}`;
+      if (kind === "call") {
+        if (matchMedia("(pointer: coarse)").matches) location.href = `tel:${o!.phone}`;
+        else {
+          const cv = document.getElementById("dial-qr") as HTMLCanvasElement;
+          await QRCode.toCanvas(cv, `tel:${o!.phone}`, { width: 224, margin: 1 });
+          cv.style.width = cv.style.height = "7rem";
+          document.getElementById("dial")!.classList.replace("hidden", "flex");
+        }
+      }
+      api(`/api/letters/${id}/contacts`, { method: "POST", json: { kind, officer_id: o?.id ?? null } }).catch(() => {});
+    }
 
     const STEPS: [Letter["status"], string, string][] = [
       ["Open", "खुला", "Open"], ["In Progress", "काम जारी", "In progress"], ["Resolved", "निपटाया", "Resolved"],
@@ -35,7 +100,10 @@ import Base from "../../layouts/Base.astro";
             <div class="label mb-2">पत्र का पाठ · Letter text</div>
             ${needsText ? `<p class="text-ink-mute">→ पाठ दाईं ओर टाइप करें · type it on the right</p>`
             : reading ? `<p class="flex items-center gap-2 text-indigo"><span class="spinner"></span> AI पत्र पढ़ रहा है… यह पेज अपने आप बदल जाएगा।</p>`
-            : `<p class="whitespace-pre-wrap leading-relaxed">${esc(l.transcription ?? "—")}</p>`}
+            : `<p id="tx-read" class="whitespace-pre-wrap leading-relaxed">${esc(l.transcription ?? "—")}</p>
+               ${l.erased ? "" : `<button id="tx-edit" class="mt-2 text-[15px] font-semibold text-ink-mute hover:text-terracotta">✎ पाठ सुधारें · fix text</button>
+               <form id="tx-form" class="hidden space-y-3"><textarea id="tx" rows="10" class="field !min-h-48 py-3" aria-label="Letter text">${esc(l.transcription)}</textarea>
+               <button class="btn-primary w-full">सहेजें · Save</button></form>`}`}
             ${l.summary_en ? `<p class="mt-4 border-t border-hair pt-3 text-ink-dim"><span class="label">In short · </span>${esc(l.summary_en)}</p>` : ""}
           </div>
         </section>
@@ -89,10 +157,13 @@ import Base from "../../layouts/Base.astro";
                  <span>${hi}</span><span class="text-xs font-normal opacity-70">${en}</span></button>`).join("")}
             </div>
             <p class="mt-3 text-[15px] text-ink-mute">समय सीमा · Deadline: <b class="text-ink">${fmtDate(l.due_on)}</b>
-              ${info ? ` · ${info.sla_days} दिन का लक्ष्य` : ""}</p>
+              ${l.priority === "High" ? " · ज़रूरी मामला" : info ? ` · ${info.sla_days} दिन का लक्ष्य` : ""}</p>
           </div>` : ""}
 
-          <details class="card group p-5 sm:p-6" ${l.state !== "ready" ? "" : ""}>
+          ${ready && !l.erased ? actionsCard(l) : ""}
+          ${ready ? relatedCard() : ""}
+
+          <details class="card group p-5 sm:p-6">
             <summary class="flex cursor-pointer list-none items-center justify-between font-semibold">
               <span>👤 शिकायतकर्ता और जगह · Who & where</span><span class="text-ink-mute group-open:rotate-180">▾</span>
             </summary>
@@ -115,6 +186,14 @@ import Base from "../../layouts/Base.astro";
               <p><span class="label">Escalation · </span>${esc(info.jurisdiction).replaceAll("➔", "→")}</p>
               <ul class="space-y-1">${[...info.central_schemes.map((s) => `🇮🇳 ${esc(s)}`), ...info.bihar_schemes.map((s) => `🟠 ${esc(s)}`)].map((s) => `<li>${s}</li>`).join("")}</ul>
             </div>
+          </details>` : ""}
+
+          ${contacts.length ? `
+          <details class="card group p-5 sm:p-6">
+            <summary class="flex cursor-pointer list-none items-center justify-between font-semibold">
+              <span>📨 संपर्क · Contact started (${contacts.length})</span><span class="text-ink-mute group-open:rotate-180">▾</span>
+            </summary>
+            <ul class="mt-3 space-y-1.5 text-[15px] text-ink-dim">${contacts.map((c) => `<li>${fmtDate(c.at)} · ${KIND[c.kind]}${c.officer ? " → " + esc(c.officer) : ""} · ${esc(c.by)}</li>`).join("")}</ul>
           </details>` : ""}
 
           ${l.history?.length ? `
@@ -146,6 +225,21 @@ import Base from "../../layouts/Base.astro";
         patch({ category: b.dataset.cat }, "✓ विभाग बदला — धन्यवाद, सिस्टम इससे सीखेगा")));
       root.querySelectorAll<HTMLButtonElement>("[data-status]").forEach((b) => b.addEventListener("click", () =>
         b.dataset.status !== L.status && patch({ status: b.dataset.status }, "✓ स्थिति बदली · Status updated")));
+      root.querySelectorAll<HTMLButtonElement>("[data-act]").forEach((b) => b.addEventListener("click", () => act(b.dataset.act!)));
+      root.querySelectorAll<HTMLButtonElement>("[data-link]").forEach((b) => b.addEventListener("click", async () => {
+        try { await api(`/api/letters/${id}/link`, { method: "POST", json: { other_id: Number(b.dataset.link) } }); await load(); toast("🔗 जोड़ दिया · Linked"); }
+        catch (e: any) { toast(e.message, "err"); }
+      }));
+      document.getElementById("unlink")?.addEventListener("click", async () => {
+        await api(`/api/letters/${id}/unlink`, { method: "POST" }); await load(); toast("✓ अलग किया");
+      });
+      document.getElementById("tx-edit")?.addEventListener("click", (e) => {
+        (e.target as HTMLElement).classList.add("hidden");
+        document.getElementById("tx-read")!.classList.add("hidden");
+        document.getElementById("tx-form")!.classList.remove("hidden");
+      });
+      const box = document.getElementById("tx") as HTMLTextAreaElement | null;
+      if (box && L.features?.voice) addMic(box);
       document.getElementById("confirm")?.addEventListener("click", async () => {
         await api(`/api/letters/${id}/confirm`, { method: "POST" }); await load(); toast("✓ धन्यवाद!");
       });
@@ -153,23 +247,25 @@ import Base from "../../layouts/Base.astro";
         e.preventDefault();
         const v = (document.getElementById("tx") as HTMLTextAreaElement).value.trim();
         if (v.length < 10) return toast("कम से कम 10 अक्षर · at least 10 characters", "err");
-        patch({ transcription: v }, "✓ सहेजा और छाँटा · Saved & sorted");
+        patch({ transcription: v }, "✓ सहेजा · Saved");
       });
     }
 
     async function load() {
-      L = await api<Letter>(`/api/letters/${id}`);
+      [L, related, contacts] = await Promise.all([
+        api<Letter>(`/api/letters/${id}`), api(`/api/letters/${id}/related`), api(`/api/letters/${id}/contacts`)]);
       render();
     }
 
-    Promise.all([api("/api/categories").then((c) => (cats = c)), load()])
+    Promise.all([api("/api/categories").then((c) => (cats = c)), api("/api/officers").then((o) => (officers = o)), load()])
       .then(render)
       .catch((e) => (root.innerHTML = `<p class="card p-8 text-center">${e.status === 404 ? "यह मामला नहीं मिला · Case not found" : esc(e.message)}</p>`));
 
     // While the AI is reading, update this page live.
     const es = new EventSource("/api/events");
     es.addEventListener("letter.updated", (e) => {
-      const typing = (document.getElementById("tx") as HTMLTextAreaElement | null)?.value;
+      const tx = document.getElementById("tx") as HTMLTextAreaElement | null;
+      const typing = tx && tx.value !== tx.defaultValue;
       if (JSON.parse((e as MessageEvent).data).letter_id === id && !typing) load().catch(() => {});
     });
   </script>

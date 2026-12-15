@@ -54,6 +54,7 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
     if not verify_password(body.password, user.password_hash if user else None) or not user.active:
         audit(db, "auth.login_failed", unit_id=user.unit_id if user else None,
               detail={"ip": ip})
+        db.commit()  # the exception below rolls back; the failed attempt must stay logged
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong username or password")
     user.last_login_at = m.utcnow()
     audit(db, "auth.login", unit_id=user.unit_id, user_id=user.id, detail={"ip": ip})

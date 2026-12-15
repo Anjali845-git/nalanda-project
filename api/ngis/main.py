@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import settings
 from .database import init_db
-from .routes import auth, devices, events, letters, offices
+from .routes import actions, auth, devices, events, letters, offices
 
 log = logging.getLogger("ngis")
 
@@ -36,7 +36,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="NGIS API", version="0.1.0", lifespan=lifespan,
               docs_url="/api/docs", openapi_url="/api/openapi.json")
 
-for r in (auth.router, offices.router, devices.router, letters.router, events.router):
+for r in (auth.router, offices.router, devices.router, letters.router, actions.router, events.router):
     app.include_router(r)
 
 

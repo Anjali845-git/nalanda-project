@@ -12,7 +12,7 @@ below it.
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import (JSON, Boolean, CheckConstraint, Date, DateTime, Float,
                         ForeignKey, Index, Integer, String, Text, UniqueConstraint)
@@ -30,6 +30,14 @@ JOB_STATES = ("queued", "running", "done", "failed")
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+IST = timedelta(hours=5, minutes=30)  # India has no DST, so a fixed offset is exact
+
+
+def ist_date(ts: datetime | None = None) -> date:
+    """The calendar date in India, whatever timezone the server runs in."""
+    return ((ts or utcnow()) + IST).date()
 
 
 def _in(col: str, values) -> str:
@@ -198,3 +206,49 @@ class AuditLog(Base):
     target: Mapped[str | None] = mapped_column(String(64))
     detail: Mapped[dict | None] = mapped_column(JSON)
     at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+
+# ------------------------------------------------------------------ Phase 2
+class Officer(Base):
+    """Who to contact for each kind of case, per SDO office."""
+    __tablename__ = "officers"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    unit_id: Mapped[int] = mapped_column(ForeignKey("units.id"), index=True)
+    category: Mapped[str] = mapped_column(String(80))
+    name: Mapped[str] = mapped_column(String(120))
+    designation: Mapped[str] = mapped_column(String(160))
+    phone: Mapped[str | None] = mapped_column(String(20))
+    email: Mapped[str | None] = mapped_column(String(160))
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class Contact(Base):
+    """A call / letter / email / WhatsApp *started* from a case. The browser
+    can't tell us whether the call was answered or the message sent."""
+    __tablename__ = "contacts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    unit_id: Mapped[int] = mapped_column(ForeignKey("units.id"), index=True)
+    letter_id: Mapped[int] = mapped_column(ForeignKey("letters.id"), index=True)
+    officer_id: Mapped[int | None] = mapped_column(ForeignKey("officers.id"))
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    kind: Mapped[str] = mapped_column(String(10))
+    at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class IssueLink(Base):
+    """'This letter is about the same problem as that one' — always confirmed
+    by a person. root_id is the first letter of the group."""
+    __tablename__ = "issue_links"
+    letter_id: Mapped[int] = mapped_column(ForeignKey("letters.id"), primary_key=True)
+    root_id: Mapped[int] = mapped_column(ForeignKey("letters.id"), index=True)
+    unit_id: Mapped[int] = mapped_column(ForeignKey("units.id"), index=True)
+    linked_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class FeatureFlag(Base):
+    """Only overrides are stored; defaults live in features.py."""
+    __tablename__ = "feature_flags"
+    unit_id: Mapped[int] = mapped_column(ForeignKey("units.id"), primary_key=True)
+    key: Mapped[str] = mapped_column(String(32), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean)

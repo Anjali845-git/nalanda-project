@@ -17,10 +17,11 @@ from fastapi import APIRouter, Depends, Header, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 from .. import models as m
 from ..database import session_scope
-from ..deps import Principal, current_principal
+from ..deps import Principal, current_principal, get_db
 
 router = APIRouter(prefix="/api", tags=["events"])
 POLL_SECONDS = 1.0
@@ -42,8 +43,12 @@ def _fetch(unit_ids: list[int], after: int) -> list[tuple[int, str, int | None]]
 
 @router.get("/events")
 async def events(request: Request, p: Principal = Depends(current_principal),
+                 db: Session = Depends(get_db),
                  last_event_id: str | None = Header(default=None)):
     unit_ids = list(p.unit_ids)
+    # This response stays open for hours. Hand the login-check connection back
+    # to the pool now, or every open desktop would hold one the whole time.
+    db.commit()
     try:
         cursor = int(last_event_id) if last_event_id else None
     except ValueError:

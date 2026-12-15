@@ -49,6 +49,9 @@ class Settings:
     inline_worker: bool = _bool("NGIS_INLINE_WORKER", True)
     # Cookies must be Secure behind HTTPS; local http dev needs it off.
     secure_cookies: bool = _bool("NGIS_SECURE_COOKIES", False)
+    # Believe X-Forwarded-For only behind our own proxy; otherwise anyone can
+    # forge it and dodge the login limit.
+    trust_proxy: bool = _bool("NGIS_TRUST_PROXY", False)
     max_upload_mb: int = int(os.environ.get("NGIS_MAX_UPLOAD_MB", "8"))
     # Days after a case is resolved before personal data is erased (DPDP:
     # keep no longer than the purpose needs). Category/date stats are kept.
