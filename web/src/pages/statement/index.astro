@@ -1,0 +1,46 @@
+---
+import Base from "../../layouts/Base.astro";
+---
+<Base title="महीने का हिसाब">
+  <h1 class="font-serif text-4xl">महीने का हिसाब <span class="text-ink-mute">· Monthly statement</span></h1>
+  <div class="no-print mt-5 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+    <label class="font-semibold">महीना · Month<input id="month" type="month" class="field mt-1 font-normal" /></label>
+    <label class="font-semibold">साल की फ़ीस, हर दफ़्तर ₹ · Yearly fee per office<input id="fee" type="number" min="0" class="field mt-1 font-normal" placeholder="जब तय हो, यहाँ लिखें" /></label>
+    <button id="print" class="btn-primary">🖨 प्रिंट · Print</button>
+  </div>
+  <div id="out" class="card mt-5 overflow-x-auto p-5"></div>
+
+  <script>
+    import { api, esc } from "../../lib/api";
+    const $ = (id: string) => document.getElementById(id)!;
+    const month = $("month") as HTMLInputElement, fee = $("fee") as HTMLInputElement;
+    type S = { month: string; offices: { name: string; name_hi: string | null; received: number; resolved: number; ai: Record<string, number> }[] };
+    let data: S | null = null;
+    function draw() {
+      if (!data) return;
+      const rs = (n: number) => "₹" + Math.round(n).toLocaleString("en-IN");
+      const f = Number(fee.value) || 0;
+      $("out").innerHTML = `
+        <p class="label mb-3">NGIS · ${esc(data.month)}</p>
+        <table class="w-full min-w-[34rem] text-left text-[15px]">
+          <thead><tr class="border-b border-hair">
+            <th class="py-2">दफ़्तर · Office</th><th>आए पत्र</th><th>निपटे</th><th>📷 AI पढ़े</th><th>🌐 अनुवाद</th><th>✍ ईमेल</th><th>💡 सुझाव</th></tr></thead>
+          <tbody>${data.offices.map((o) => `<tr class="border-b border-hair">
+            <td class="py-2 font-semibold">${esc(o.name_hi ?? o.name)}</td><td>${o.received}</td><td>${o.resolved}</td>
+            <td>${o.ai.read}</td><td>${o.ai.translate}</td><td>${o.ai.draft}</td><td>${o.ai.assist}</td></tr>`).join("")}</tbody>
+        </table>
+        ${f ? `<p class="mt-4">फ़ीस · Fee: <b>${data.offices.length} × ${rs(f)} = ${rs(data.offices.length * f)} सालाना</b> (${rs(data.offices.length * f / 12)} महीना)</p>` : ""}`;
+    }
+    async function load() {
+      try {
+        data = await api<S>("/api/statement" + (month.value ? `?month=${month.value}` : ""));
+        month.value = data.month;
+        draw();
+      } catch (e: any) { $("out").textContent = e.message; }
+    }
+    month.addEventListener("change", load);
+    fee.addEventListener("input", draw);
+    $("print").addEventListener("click", () => window.print());
+    load();
+  </script>
+</Base>

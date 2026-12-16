@@ -45,6 +45,18 @@ import Base from "../../layouts/Base.astro";
       </div>`;
     }
 
+    let advice: { steps: string[]; ai: boolean } | null = null;
+    function adviceCard(l: Letter) {
+      if (!l.features?.assistant) return "";
+      if (!advice) return `<button id="advice" class="btn-quiet w-full">💡 अब क्या करूँ? · What should I do next?</button>`;
+      return `
+      <div class="card border-indigo/30 p-5 sm:p-6">
+        <div class="label mb-3">💡 अब क्या करें · Next steps</div>
+        <ol class="list-decimal space-y-2 pl-5">${advice.steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>
+        <p class="mt-3 text-[15px] text-ink-mute">${advice.ai ? "AI का सुझाव है — फ़ैसला आपका।" : "मामले की हालत देखकर सुझाव · based on the case so far"}</p>
+      </div>`;
+    }
+
     function replyCard(l: Letter) {
       if (!l.features?.followups) return "";
       const wait = followups.find((f) => !f.replied_at);
@@ -80,6 +92,14 @@ import Base from "../../layouts/Base.astro";
     }
 
     function wireReply() {
+      document.getElementById("advice")?.addEventListener("click", async (e) => {
+        const b = e.currentTarget as HTMLButtonElement;
+        b.disabled = true;
+        b.innerHTML = `<span class="spinner"></span> सोच रहे हैं…`;
+        try { advice = await api<{ steps: string[]; ai: boolean }>(`/api/letters/${id}/advice`, { method: "POST" }); }
+        catch (err: any) { toast(err.message, "err"); }
+        render();
+      });
       root.querySelectorAll<HTMLButtonElement>("[data-draft]").forEach((b) => b.addEventListener("click", async () => {
         b.disabled = true;
         b.innerHTML = `<span class="spinner"></span>`;
@@ -258,6 +278,7 @@ import Base from "../../layouts/Base.astro";
               ${l.priority === "High" ? " · ज़रूरी मामला" : info ? ` · ${info.sla_days} दिन का लक्ष्य` : ""}</p>
           </div>` : ""}
 
+          ${ready && !l.erased ? adviceCard(l) : ""}
           ${ready && !l.erased ? actionsCard(l) : ""}
           ${ready && !l.erased ? replyCard(l) : ""}
           ${ready ? relatedCard() : ""}

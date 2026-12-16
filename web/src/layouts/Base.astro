@@ -34,6 +34,9 @@ const { title, app = true } = Astro.props;
               <nav class="card absolute right-0 mt-2 w-56 overflow-hidden p-1 text-[15px]">
                 <a class="block rounded-lg px-3 py-2.5 hover:bg-paper-2" href="/cases/">📚 सभी मामले · All cases</a>
                 <a class="block rounded-lg px-3 py-2.5 hover:bg-paper-2" href="/team/">👥 टीम और फ़ोन · Team</a>
+                <a class="block rounded-lg px-3 py-2.5 hover:bg-paper-2" href="/rules/">📖 नियम पूछें · Rules</a>
+                <a data-senior class="hidden rounded-lg px-3 py-2.5 hover:bg-paper-2" href="/status/">🩺 सब ठीक है? · Status</a>
+                <a data-senior class="hidden rounded-lg px-3 py-2.5 hover:bg-paper-2" href="/statement/">🧾 महीने का हिसाब · Statement</a>
                 <button id="logout" class="block w-full rounded-lg px-3 py-2.5 text-left text-madder hover:bg-paper-2">↩ लॉग आउट · Log out</button>
               </nav>
             </details>
@@ -54,6 +57,7 @@ const { title, app = true } = Astro.props;
         import { api, getMe } from "../lib/api";
         getMe().then((me) => {
           document.getElementById("user-name")!.textContent = me.name;
+          if (me.role !== "clerk") document.querySelectorAll("[data-senior]").forEach((a) => a.classList.replace("hidden", "block"));
           const o = me.office;
           document.getElementById("office-name")!.textContent =
             `· ${o.name_hi ? o.name_hi + " · " : ""}${o.name} ${o.kind === "subdivision" ? "अनुमंडल" : ""}`;

@@ -349,3 +349,30 @@ def test_ollama_provider_speaks_its_api(monkeypatch):
     monkeypatch.setattr(httpx, "post", post)
     assert llm.Ollama("http://localhost:11434/", "qwen2.5:7b").write("hi") == "नमस्ते"
     assert seen == {"url": "http://localhost:11434/api/generate", "model": "qwen2.5:7b", "prompt": "hi", "stream": False}
+
+
+# ------------------------------------------------------------ monitoring and statement
+def test_status_is_scoped_and_server_numbers_are_admin_only():
+    c = login("clerk.hilsa")
+    typed(c, HINDI)
+    _photo(c)
+    assert c.get("/api/status").status_code == 403
+    s = login("sdo.hilsa").get("/api/status").json()
+    assert s["letters"] == 2 and s["photos_in_queue"] == 1 and "server" not in s
+    assert login("sdo.rajgir").get("/api/status").json()["letters"] == 0
+    assert login("admin").get("/api/status").json()["server"]["requests"] > 0
+
+
+def test_statement_counts_one_months_use_per_office():
+    from ngis import usage
+    c = login("sdo.hilsa")
+    l = typed(c, HINDI)
+    c.patch(f"/api/letters/{l['id']}", json={"status": "Resolved"})
+    usage.take(l["office_id"], "draft")
+    s = c.get("/api/statement").json()
+    assert s["offices"] == [{"name": "Hilsa", "name_hi": None, "code": "HLS", "received": 1, "resolved": 1,
+                             "ai": {"read": 0, "translate": 0, "draft": 1, "assist": 0}}]
+    assert c.get("/api/statement?month=2020-01").json()["offices"][0]["received"] == 0
+    assert {o["code"] for o in login("admin").get("/api/statement").json()["offices"]} == {"HLS", "RJG"}
+    assert login("clerk.hilsa").get("/api/statement").status_code == 403
+    assert c.get("/api/statement?month=nonsense").status_code == 422

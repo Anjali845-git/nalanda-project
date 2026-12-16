@@ -1,0 +1,41 @@
+---
+import Base from "../../layouts/Base.astro";
+---
+<Base title="सब ठीक है?">
+  <h1 class="font-serif text-4xl">सब ठीक है? <span class="text-ink-mute">· Status</span></h1>
+  <div id="out" class="mt-6"><p class="text-center"><span class="spinner"></span></p></div>
+
+  <script>
+    import { api, esc } from "../../lib/api";
+    const out = document.getElementById("out")!;
+    const tile = (value: unknown, hi: string, en: string) => `
+      <div class="card p-5"><div class="text-4xl font-bold">${esc(value)}</div>
+        <div class="mt-1 font-semibold">${hi}</div><div class="text-[15px] text-ink-mute">${en}</div></div>`;
+    async function load() {
+      try {
+        const s = await api("/api/status");
+        out.innerHTML = `
+          <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            ${tile(s.letters, "कुल पत्र", "letters in total")}
+            ${tile(s.need_department, "विभाग चुनना बाकी", "waiting for a person")}
+            ${tile(s.photos_in_queue, "AI की कतार में", "queued for AI reading")}
+            ${tile(s.reads_failed, "AI से नहीं पढ़े गए", "AI reads that failed")}
+          </div>
+          <div class="card mt-4 space-y-2 p-5">
+            <p>${s.ai_reading ? "🟢 फ़ोटो पढ़ने वाला AI जुड़ा है" : "⚪ फ़ोटो पढ़ने वाला AI जुड़ा नहीं है — पत्र एक बटन से दर्ज होते हैं"}</p>
+            <p>${s.ai_text ? "🟢 ईमेल, सुझाव और जवाब वाला AI जुड़ा है" : "⚪ ईमेल और सुझाव बिना AI के, तैयार नियमों से चल रहे हैं"}</p>
+          </div>
+          ${s.server ? `
+          <h2 class="mt-8 text-xl font-bold">सर्वर <span class="font-normal text-ink-mute">· Server, since it last started</span></h2>
+          <div class="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            ${tile(s.server.requests, "माँगें", "requests (last 5,000 at most)")}
+            ${tile(s.server.errors, "गड़बड़ियाँ", "server errors")}
+            ${tile(s.server.p95_ms === null ? "—" : s.server.p95_ms + " ms", "रफ़्तार", "95% answered within")}
+            ${tile(s.server.up_minutes, "मिनट से चालू", "minutes running")}
+          </div>` : ""}`;
+      } catch (e: any) { out.innerHTML = `<p class="card p-8 text-center">${esc(e.message)}</p>`; }
+    }
+    load();
+    setInterval(load, 15000);
+  </script>
+</Base>

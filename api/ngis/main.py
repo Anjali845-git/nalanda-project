@@ -8,6 +8,7 @@ Serves the JSON API under /api and, in production, the built website
 from __future__ import annotations
 
 import logging
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -16,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import settings
 from .database import init_db
-from .routes import actions, assist, auth, devices, events, followups, letters, offices
+from .routes import actions, assist, auth, devices, events, followups, letters, offices, reports
 
 log = logging.getLogger("ngis")
 
@@ -40,13 +41,17 @@ app = FastAPI(title="NGIS API", version="0.1.0", lifespan=lifespan,
               docs_url=None if settings.secure_cookies else "/api/docs",
               openapi_url=None if settings.secure_cookies else "/api/openapi.json")
 
-for r in (auth.router, offices.router, devices.router, letters.router, actions.router, followups.router, assist.router, events.router):
+for r in (auth.router, offices.router, devices.router, letters.router, actions.router, followups.router, assist.router, reports.router, events.router):
     app.include_router(r)
 
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
+    began = time.perf_counter()
     resp = await call_next(request)
+    path = request.url.path
+    if path.startswith("/api/") and path not in ("/api/events", "/api/health"):
+        reports.record(time.perf_counter() - began, resp.status_code)
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     resp.headers.setdefault("Referrer-Policy", "no-referrer")  # keeps #pair= codes private
     resp.headers.setdefault("X-Frame-Options", "DENY")

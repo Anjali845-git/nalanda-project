@@ -1,0 +1,74 @@
+---
+import Base from "../../layouts/Base.astro";
+---
+<Base title="नियम पूछें">
+  <h1 class="font-serif text-4xl">नियम पूछें <span class="text-ink-mute">· Ask the rules</span></h1>
+  <p class="mt-2 text-ink-dim">जवाब सिर्फ़ उन काग़ज़ों से आता है जो आपके दफ़्तर ने यहाँ जोड़े हैं।</p>
+
+  <form id="ask" class="mt-5 flex flex-col gap-3 sm:flex-row">
+    <label for="q" class="sr-only">Question</label>
+    <input id="q" class="field flex-1 text-lg" maxlength="500" placeholder="जैसे: हैंडपंप खराब हो तो कितने दिन में ठीक होना चाहिए?" />
+    <button class="btn-primary">पूछें · Ask</button>
+  </form>
+  <div id="out" class="mt-5 space-y-4" aria-live="polite"></div>
+
+  <section class="card mt-8 p-5 sm:p-6">
+    <h2 class="text-xl font-bold">📚 जोड़े गए काग़ज़ <span class="font-normal text-ink-mute">· Documents</span></h2>
+    <div id="docs" class="mt-2 divide-y divide-hair"></div>
+    <details id="add-box" class="mt-4 hidden">
+      <summary class="btn-quiet cursor-pointer list-none">＋ परिपत्र या नियम जोड़ें · Add a document</summary>
+      <form id="add" class="mt-4 space-y-3">
+        <label class="block font-semibold">नाम · Title<input name="title" required maxlength="200" class="field mt-1 font-normal" /></label>
+        <label class="block font-semibold">PDF या .txt<input name="file" type="file" accept=".pdf,.txt" class="field mt-1 py-2 font-normal" /></label>
+        <label class="block font-semibold">या पाठ चिपकाएँ · or paste the text<textarea name="text" rows="5" class="field mt-1 !min-h-32 py-3 font-normal"></textarea></label>
+        <button class="btn-primary w-full">जोड़ें · Add</button>
+      </form>
+    </details>
+  </section>
+
+  <script>
+    import { api, esc, getMe, toast } from "../../lib/api";
+    const $ = (id: string) => document.getElementById(id)!;
+    let senior = false;
+
+    async function docs() {
+      const rows = await api<{ id: number; title: string }[]>("/api/rules");
+      $("docs").innerHTML = rows.length ? rows.map((d) => `
+        <div class="flex items-center gap-3 py-3"><span class="flex-1">📄 ${esc(d.title)}</span>
+          ${senior ? `<button data-remove="${d.id}" class="text-[15px] font-semibold text-ink-mute hover:text-madder">हटाएँ · remove</button>` : ""}</div>`).join("")
+        : `<p class="py-3 text-ink-mute">अभी कोई काग़ज़ नहीं जोड़ा गया। · No documents yet.</p>`;
+      document.querySelectorAll<HTMLButtonElement>("[data-remove]").forEach((b) => b.addEventListener("click", async () => {
+        if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "पक्का? फिर दबाएँ · press again"; return; }
+        try { await api(`/api/rules/${b.dataset.remove}/remove`, { method: "POST" }); await docs(); }
+        catch (e: any) { toast(e.message, "err"); }
+      }));
+    }
+
+    $("ask").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const question = ($("q") as HTMLInputElement).value.trim();
+      if (question.length < 3) return;
+      $("out").innerHTML = `<p class="text-center"><span class="spinner"></span></p>`;
+      try {
+        const r = await api<{ answer: string | null; passages: { title: string; page: number; text: string }[] }>("/api/rules/ask", { method: "POST", json: { question } });
+        $("out").innerHTML = !r.passages.length
+          ? `<p class="card p-5">इसके बारे में जोड़े गए काग़ज़ों में कुछ नहीं मिला। · Nothing about this in the added documents.</p>`
+          : (r.answer ? `<div class="card border-indigo/30 p-5"><div class="label mb-2">AI का जवाब · नीचे स्रोत से मिला लें</div><p class="whitespace-pre-wrap">${esc(r.answer)}</p></div>` : "")
+            + r.passages.map((p, i) => `<div class="card p-5"><div class="label mb-2">[${i + 1}] ${esc(p.title)} · पन्ना ${p.page}</div><p class="whitespace-pre-wrap text-ink-dim">${esc(p.text)}</p></div>`).join("");
+      } catch (err: any) { $("out").innerHTML = ""; toast(err.message, "err"); }
+    });
+
+    $("add").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const form = e.target as HTMLFormElement;
+      try { await api("/api/rules", { method: "POST", body: new FormData(form) }); form.reset(); await docs(); toast("✓ जोड़ा गया · Added"); }
+      catch (err: any) { toast(err.message, "err"); }
+    });
+
+    getMe().then((me) => {
+      senior = me.role !== "clerk";
+      $("add-box").classList.toggle("hidden", !senior);
+      return docs();
+    }).catch(() => {});
+  </script>
+</Base>
