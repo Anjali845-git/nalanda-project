@@ -75,9 +75,11 @@ def statement(month: str | None = Query(None, pattern=r"^20\d\d-(0[1-9]|1[0-2])$
             m.AiUsage.unit_id.in_(p.unit_ids), m.AiUsage.day >= first, m.AiUsage.day < nxt)
             .group_by(m.AiUsage.unit_id, m.AiUsage.kind)):
         ai.setdefault(unit, {})[kind] = int(n)
+    lic = {x.unit_id: {"valid_until": x.valid_until, "yearly_fee": x.yearly_fee}
+           for x in db.scalars(select(m.Licence).where(m.Licence.unit_id.in_(p.unit_ids)))}
     offices = db.scalars(select(m.Unit).where(m.Unit.id.in_(p.unit_ids), m.Unit.kind == "subdivision").order_by(m.Unit.name))
     return {"month": f"{first:%Y-%m}", "offices": [{
-        "name": u.name, "name_hi": u.name_hi, "code": u.code,
+        "id": u.id, "name": u.name, "name_hi": u.name_hi, "code": u.code, "licence": lic.get(u.id),
         "received": received.get(u.id, 0), "resolved": resolved.get(u.id, 0),
         "ai": {k: ai.get(u.id, {}).get(k, 0) for k in ("read", "translate", "draft", "assist")},
     } for u in offices]}

@@ -9,12 +9,18 @@ import Base from "../../layouts/Base.astro";
     <button id="print" class="btn-primary">🖨 प्रिंट · Print</button>
   </div>
   <div id="out" class="card mt-5 overflow-x-auto p-5"></div>
+  <form id="licence" class="no-print card mt-5 hidden gap-3 p-5 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
+    <label class="font-semibold">दफ़्तर · Office<select name="office_id" class="field mt-1 font-normal"></select></label>
+    <label class="font-semibold">लाइसेंस कब तक · Valid until<input name="valid_until" type="date" required class="field mt-1 font-normal" /></label>
+    <label class="font-semibold">साल की फ़ीस ₹ · Yearly fee<input name="yearly_fee" type="number" min="0" required class="field mt-1 font-normal" /></label>
+    <button class="btn-primary">लाइसेंस सहेजें</button>
+  </form>
 
   <script>
-    import { api, esc } from "../../lib/api";
+    import { api, esc, getMe, toast } from "../../lib/api";
     const $ = (id: string) => document.getElementById(id)!;
     const month = $("month") as HTMLInputElement, fee = $("fee") as HTMLInputElement;
-    type S = { month: string; offices: { name: string; name_hi: string | null; received: number; resolved: number; ai: Record<string, number> }[] };
+    type S = { month: string; offices: { id: number; name: string; name_hi: string | null; received: number; resolved: number; ai: Record<string, number>; licence: { valid_until: string; yearly_fee: number } | null }[] };
     let data: S | null = null;
     function draw() {
       if (!data) return;
@@ -29,6 +35,12 @@ import Base from "../../layouts/Base.astro";
             <td class="py-2 font-semibold">${esc(o.name_hi ?? o.name)}</td><td>${o.received}</td><td>${o.resolved}</td>
             <td>${o.ai.read}</td><td>${o.ai.translate}</td><td>${o.ai.draft}</td><td>${o.ai.assist}</td></tr>`).join("")}</tbody>
         </table>
+        ${data.offices.filter((o) => o.licence).map((o) => `
+          <div class="mt-4 rounded-xl bg-parchment p-4">
+            <b>बिल · Invoice — ${esc(o.name_hi ?? o.name)}</b><br>
+            NGIS दफ़्तर लाइसेंस, एक साल, ${esc(new Date(o.licence!.valid_until).toLocaleDateString("hi-IN", { day: "numeric", month: "long", year: "numeric" }))} तक
+            <span class="float-right text-xl font-bold">${rs(o.licence!.yearly_fee)}</span>
+          </div>`).join("")}
         ${f ? `<p class="mt-4">फ़ीस · Fee: <b>${data.offices.length} × ${rs(f)} = ${rs(data.offices.length * f)} सालाना</b> (${rs(data.offices.length * f / 12)} महीना)</p>` : ""}`;
     }
     async function load() {
@@ -39,6 +51,19 @@ import Base from "../../layouts/Base.astro";
       } catch (e: any) { $("out").textContent = e.message; }
     }
     month.addEventListener("change", load);
+    const form = $("licence") as HTMLFormElement;
+    getMe().then(async (me) => {
+      if (me.role !== "admin") return;
+      const offices = await api<{ id: number; name: string; kind: string }[]>("/api/offices");
+      form.querySelector("select")!.innerHTML = offices.filter((o) => o.kind === "subdivision").map((o) => `<option value="${o.id}">${esc(o.name)}</option>`).join("");
+      form.classList.replace("hidden", "grid");
+    });
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const v = Object.fromEntries(new FormData(form)) as Record<string, string>;
+      try { await api("/api/licences", { method: "POST", json: { office_id: Number(v.office_id), valid_until: v.valid_until, yearly_fee: Number(v.yearly_fee) } }); await load(); toast("✓ सहेजा · Saved"); }
+      catch (err: any) { toast(err.message, "err"); }
+    });
     fee.addEventListener("input", draw);
     $("print").addEventListener("click", () => window.print());
     load();

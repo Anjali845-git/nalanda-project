@@ -47,6 +47,8 @@ export type Letter = {
   category_info?: { jurisdiction: string; central_schemes: string[]; bihar_schemes: string[]; sla_days: number } | null;
   features?: Record<string, boolean>;
   translation?: { lang: "hi" | "en"; text: string; complete: boolean } | null;
+  escalation?: { reason: string | null; at: string } | null;
+  consent?: "given" | "withdrawn" | null;
   history?: { field: string; old: string | null; new: string | null; at: string }[];
 };
 

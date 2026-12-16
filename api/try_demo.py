@@ -11,7 +11,7 @@ from datetime import timedelta
 from pathlib import Path
 
 API = Path(__file__).resolve().parent
-TRY = API / "data" / "try"
+TRY = Path(os.environ.get("NGIS_TRY_DIR") or API / "data" / "try")
 PASSWORD = "nalanda123"   # local demo only; the server listens on this computer alone
 
 

@@ -1,0 +1,30 @@
+---
+import Base from "../../layouts/Base.astro";
+---
+<Base title="विभाग">
+  <h1 class="font-serif text-4xl">विभाग <span class="text-ink-mute">· Departments</span></h1>
+  <p class="mt-2 text-ink-dim">किस विभाग में कितने मामले खुले हैं, और कितनों में देर हो गई।</p>
+  <div id="out" class="mt-6 space-y-3"><p class="text-center"><span class="spinner"></span></p></div>
+
+  <script>
+    import { api, catEn, catHi, esc } from "../../lib/api";
+    import { emptyState } from "../../lib/render";
+    const out = document.getElementById("out")!;
+    type D = { category: string; icon: string; open: number; overdue: number; officer: string | null; phone: string | null };
+    api<D[]>("/api/departments").then((rows) => {
+      out.innerHTML = rows.length ? rows.map((d) => `
+        <div class="card flex flex-wrap items-center gap-4 p-4">
+          <span class="grid size-14 place-items-center rounded-2xl bg-parchment text-3xl" aria-hidden="true">${d.icon}</span>
+          <div class="min-w-0 flex-1">
+            <div class="text-xl font-bold">${esc(catHi(d.category))} <span class="text-base font-normal text-ink-mute">· ${esc(catEn(d.category))}</span></div>
+            <div class="mt-1 flex flex-wrap gap-2">
+              <span class="chip bg-ink/5 text-ink-dim">${d.open} खुले · open</span>
+              ${d.overdue ? `<span class="chip bg-madder text-[#FFF8EA]">${d.overdue} देर से · late</span>` : `<span class="chip bg-leaf/15 text-leaf">✓ समय पर</span>`}
+            </div>
+          </div>
+          ${d.phone ? `<a class="btn-primary" href="tel:${esc(d.phone)}">📞 ${esc(d.officer)}</a>`
+            : `<a class="btn-quiet" href="/team/#officers">＋ अधिकारी का नंबर जोड़ें</a>`}
+        </div>`).join("") : emptyState("🌿", "कोई मामला खुला नहीं", "No open cases");
+    }).catch((e) => (out.innerHTML = `<p class="card p-8 text-center">${esc(e.message)}</p>`));
+  </script>
+</Base>

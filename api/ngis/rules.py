@@ -29,6 +29,17 @@ class Unreadable(ValueError):
     pass
 
 
+def scan_type(name: str, raw: bytes) -> str | None:
+    """MIME type if this file can only be read by looking at it (photo, or a PDF with no text)."""
+    if raw[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if raw[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if raw[:5] == b"%PDF-" and not any(p.strip() for p in pages_from_file(name, raw)):
+        return "application/pdf"
+    return None
+
+
 def pages_from_file(name: str, raw: bytes) -> list[str]:
     if raw[:5] == b"%PDF-":
         from pypdf import PdfReader

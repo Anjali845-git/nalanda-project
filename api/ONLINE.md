@@ -21,7 +21,7 @@ Use a new project, not one another app is using.
 ## 2. Render: the website
 
 1. Sign up at https://render.com.
-2. Open https://render.com/deploy?repo=https://github.com/Anjali845-git/nalanda-project/tree/phase-1-foundation
+2. Open https://render.com/deploy?repo=https://github.com/Anjali845-git/nalanda-project/tree/phase-3
 3. Paste the address from step 1 as `NGIS_DATABASE_URL` and deploy. The first
    build takes several minutes.
 4. The site's address is at the top of the service page (`https://….onrender.com`).

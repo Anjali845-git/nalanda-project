@@ -317,3 +317,73 @@ class RuleChunk(Base):
     doc_id: Mapped[int] = mapped_column(ForeignKey("rule_docs.id"), index=True)
     page: Mapped[int] = mapped_column(Integer)
     text: Mapped[str] = mapped_column(Text)
+
+
+class CustomCategory(Base):
+    """A department an office added for itself. Anyone may suggest; an SDO approves."""
+    __tablename__ = "custom_categories"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    unit_id: Mapped[int] = mapped_column(ForeignKey("units.id"), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    approved: Mapped[bool] = mapped_column(Boolean, default=False)
+    suggested_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    __table_args__ = (UniqueConstraint("unit_id", "name", name="uq_custom_category"),)
+
+
+class DeadlineRule(Base):
+    """An office's own target days for a category. Absent = the built-in default."""
+    __tablename__ = "deadline_rules"
+    unit_id: Mapped[int] = mapped_column(ForeignKey("units.id"), primary_key=True)
+    category: Mapped[str] = mapped_column(String(80), primary_key=True)
+    days: Mapped[int] = mapped_column(Integer)
+
+
+class Escalation(Base):
+    """A case an SDO has raised to the district."""
+    __tablename__ = "escalations"
+    letter_id: Mapped[int] = mapped_column(ForeignKey("letters.id"), primary_key=True)
+    unit_id: Mapped[int] = mapped_column(ForeignKey("units.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    reason: Mapped[str | None] = mapped_column(Text)
+    at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class Consent(Base):
+    """Whether the citizen's consent to hold their details was recorded or withdrawn."""
+    __tablename__ = "consents"
+    letter_id: Mapped[int] = mapped_column(ForeignKey("letters.id"), primary_key=True)
+    unit_id: Mapped[int] = mapped_column(ForeignKey("units.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    status: Mapped[str] = mapped_column(String(10))
+    at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class Licence(Base):
+    __tablename__ = "licences"
+    unit_id: Mapped[int] = mapped_column(ForeignKey("units.id"), primary_key=True)
+    valid_until: Mapped[date] = mapped_column(Date)
+    yearly_fee: Mapped[int] = mapped_column(Integer)
+
+
+class DraftExample(Base):
+    """An email as a person actually sent it (masked). Future drafts copy its tone."""
+    __tablename__ = "draft_examples"
+    letter_id: Mapped[int] = mapped_column(ForeignKey("letters.id"), primary_key=True)
+    unit_id: Mapped[int] = mapped_column(ForeignKey("units.id"), index=True)
+    category: Mapped[str | None] = mapped_column(String(80))
+    text: Mapped[str] = mapped_column(Text)
+    at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class Reminder(Base):
+    """A reminder prepared ahead of time, waiting for a person to approve it.
+    `for_sent_at` ties it to one wait: write again and it no longer applies."""
+    __tablename__ = "reminders"
+    followup_id: Mapped[int] = mapped_column(ForeignKey("followups.id"), primary_key=True)
+    unit_id: Mapped[int] = mapped_column(ForeignKey("units.id"), index=True)
+    letter_id: Mapped[int] = mapped_column(ForeignKey("letters.id"), index=True)
+    for_sent_at: Mapped[datetime] = mapped_column(DateTime)
+    subject: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text)
+    ai: Mapped[bool] = mapped_column(Boolean, default=False)

@@ -13,6 +13,7 @@ from typing import Protocol
 
 import httpx
 
+from . import gemini
 from .config import settings
 
 log = logging.getLogger("ngis")
@@ -23,10 +24,8 @@ class Model(Protocol):
 
 
 class Gemini:
-    def __init__(self, api_key: str, model: str):
-        from google import genai
-        from google.genai import types
-        self.client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=20_000))
+    def __init__(self, model: str):
+        self.client = gemini.client(timeout_ms=20_000)
         self.model = model
 
     def write(self, prompt: str) -> str:
@@ -58,7 +57,7 @@ def get() -> Model | None:
     if _model is None:
         if settings.ollama_url:
             _model = Ollama(settings.ollama_url, settings.ollama_model)
-        elif settings.gemini_api_key:
+        elif gemini.configured():
             # Short text jobs can use a cheaper model than handwriting does.
-            _model = Gemini(settings.gemini_api_key, settings.gemini_text_model)
+            _model = Gemini(settings.gemini_text_model)
     return _model

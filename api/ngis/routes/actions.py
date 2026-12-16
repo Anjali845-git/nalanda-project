@@ -53,7 +53,8 @@ def officers(p: Principal = Depends(current_principal), db: Session = Depends(ge
 def add_officer(body: OfficerIn, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     unit_id = body.office_id or p.user.unit_id
     ensure_visible(p, unit_id)
-    if body.category not in CATEGORIES:
+    if body.category not in CATEGORIES and not db.scalar(select(m.CustomCategory.id).where(
+            m.CustomCategory.unit_id == unit_id, m.CustomCategory.name == body.category, m.CustomCategory.approved.is_(True))):
         raise HTTPException(422, "Unknown category")
     phone = re.sub(r"[\s()-]", "", body.phone or "") or None
     if phone and not re.fullmatch(r"\+?\d{3,15}", phone):

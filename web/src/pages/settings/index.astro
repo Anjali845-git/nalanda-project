@@ -1,0 +1,53 @@
+---
+import Base from "../../layouts/Base.astro";
+---
+<Base title="दफ़्तर के नियम">
+  <h1 class="font-serif text-4xl">दफ़्तर के नियम <span class="text-ink-mute">· Office settings</span></h1>
+
+  <section class="card mt-6 p-5 sm:p-6">
+    <h2 class="text-xl font-bold">✋ सुझाए गए नए विभाग <span class="font-normal text-ink-mute">· Suggested departments</span></h2>
+    <div id="suggested" class="mt-2 divide-y divide-hair"></div>
+  </section>
+
+  <section id="deadlines-box" class="card mt-6 hidden p-5 sm:p-6">
+    <h2 class="text-xl font-bold">⏱ कितने दिन में निपटे? <span class="font-normal text-ink-mute">· Target days</span></h2>
+    <p class="mt-1 text-[15px] text-ink-mute">अपने दफ़्तर के हिसाब से बदल लें। नए मामलों पर लागू होगा।</p>
+    <div id="deadlines" class="mt-2 divide-y divide-hair"></div>
+  </section>
+
+  <script>
+    import { api, catHi, esc, getMe, toast } from "../../lib/api";
+    const $ = (id: string) => document.getElementById(id)!;
+
+    async function suggested() {
+      const rows = await api<{ id: number; name: string }[]>("/api/category-suggestions");
+      $("suggested").innerHTML = rows.length ? rows.map((c) => `
+        <div class="flex flex-wrap items-center gap-2 py-3"><b class="flex-1">${esc(c.name)}</b>
+          <button data-id="${c.id}" data-ok="1" class="btn-primary !min-h-10">✓ हाँ, जोड़ें</button>
+          <button data-id="${c.id}" data-ok="" class="btn-quiet !min-h-10">नहीं</button></div>`).join("")
+        : `<p class="py-3 text-ink-mute">अभी कोई सुझाव नहीं। · None right now.</p>`;
+      document.querySelectorAll<HTMLButtonElement>("#suggested [data-id]").forEach((b) => b.addEventListener("click", async () => {
+        try { await api(`/api/category-suggestions/${b.dataset.id}`, { method: "POST", json: { approve: !!b.dataset.ok } }); await Promise.all([suggested(), deadlines()]); toast("✓ हो गया"); }
+        catch (e: any) { toast(e.message, "err"); }
+      }));
+    }
+
+    async function deadlines() {
+      const cats = await api<{ category: string; icon: string; sla_days: number }[]>("/api/categories");
+      $("deadlines").innerHTML = cats.map((c) => `
+        <label class="flex items-center gap-3 py-2.5"><span aria-hidden="true" class="text-2xl">${c.icon}</span>
+          <span class="flex-1 font-semibold">${esc(catHi(c.category))}</span>
+          <input type="number" min="1" max="365" value="${c.sla_days}" data-cat="${esc(c.category)}" class="field !w-24 text-right" /> दिन</label>`).join("");
+      document.querySelectorAll<HTMLInputElement>("[data-cat]").forEach((i) => i.addEventListener("change", async () => {
+        try { await api("/api/deadlines", { method: "POST", json: { category: i.dataset.cat, days: Number(i.value) } }); toast("✓ सहेजा · Saved"); }
+        catch (e: any) { toast(e.message, "err"); }
+      }));
+    }
+
+    getMe().then((me) => {
+      if (me.role === "clerk") { location.href = "/"; return; }
+      suggested();
+      if (me.role === "sdo") { $("deadlines-box").classList.remove("hidden"); deadlines(); }
+    });
+  </script>
+</Base>

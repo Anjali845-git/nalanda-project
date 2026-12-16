@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from .. import agent, features, llm, rules, usage
+from .. import agent, features, llm, ocr, rules, usage
 from .. import models as m
 from ..database import apply_tenant_scope
 from ..deps import Principal, audit, current_principal, ensure_visible, get_db, require_role
@@ -51,7 +51,8 @@ def add_doc(title: str = Form(..., min_length=2, max_length=200), text: str | No
             raw = file.file.read(rules.MAX_BYTES + 1)
             if len(raw) > rules.MAX_BYTES:
                 raise HTTPException(413, "फ़ाइल 10 MB से बड़ी है · File is larger than 10 MB")
-            pages = rules.pages_from_file(file.filename, raw)
+            mime = rules.scan_type(file.filename, raw)
+            pages = _read_scan(db, p, raw, mime) if mime else rules.pages_from_file(file.filename, raw)
         elif text and text.strip():
             pages = [text[:500_000]]
         else:
@@ -61,6 +62,21 @@ def add_doc(title: str = Form(..., min_length=2, max_length=200), text: str | No
         raise HTTPException(422, str(e))
     audit(db, "rules.added", unit_id=unit_id, user_id=p.user.id, target=str(doc.id))
     return {"id": doc.id, "title": doc.title}
+
+
+def _read_scan(db: Session, p: Principal, raw: bytes, mime: str) -> list[str]:
+    if not ocr.available():
+        raise rules.Unreadable("यह फ़ोटो या स्कैन है — इसे पढ़ने के लिए AI जोड़ना होगा · This is a photo or scan: connect AI to read it")
+    unit_id = p.user.unit_id
+    db.commit()   # don't hold a database connection while the AI reads
+    if not usage.take(unit_id, "read"):
+        raise HTTPException(429, "आज की AI सीमा पूरी हो गई · Today's AI limit is used up")
+    try:
+        pages = ocr.read_document(raw, mime)
+    except Exception:  # noqa: BLE001
+        raise HTTPException(502, "AI यह काग़ज़ नहीं पढ़ पाया · AI couldn't read this document")
+    apply_tenant_scope(db, p.unit_ids)
+    return pages
 
 
 @router.post("/rules/{doc_id}/remove")

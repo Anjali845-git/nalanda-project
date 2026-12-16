@@ -52,6 +52,17 @@ class Settings:
     pairing_minutes: int = int(os.environ.get("NGIS_PAIRING_MINUTES", "15"))
     gemini_api_key: str = os.environ.get("GEMINI_API_KEY", "")
     gemini_model: str = os.environ.get("NGIS_GEMINI_MODEL", "gemini-2.5-flash")
+    # Set both to process letters in India through Vertex AI instead of an API key.
+    vertex_project: str = os.environ.get("NGIS_VERTEX_PROJECT", "")
+    vertex_location: str = os.environ.get("NGIS_VERTEX_LOCATION", "asia-south1")
+    # If set, photos the normal model finds hard to read get a second try with this one.
+    gemini_strong_model: str = os.environ.get("NGIS_GEMINI_STRONG_MODEL", "")
+    # Optional: send mail to officers from the office's own mailbox.
+    smtp_host: str = os.environ.get("NGIS_SMTP_HOST", "")
+    smtp_port: int = int(os.environ.get("NGIS_SMTP_PORT", "587"))
+    smtp_user: str = os.environ.get("NGIS_SMTP_USER", "")
+    smtp_password: str = os.environ.get("NGIS_SMTP_PASSWORD", "")
+    smtp_from: str = os.environ.get("NGIS_SMTP_FROM", "")
     # Short text jobs (drafts, advice, rules answers) can use a cheaper model.
     gemini_text_model: str = os.environ.get("NGIS_GEMINI_TEXT_MODEL", os.environ.get("NGIS_GEMINI_MODEL", "gemini-2.5-flash"))
     # A model on your own machine, e.g. http://localhost:11434. Used instead of Gemini for text jobs.

@@ -10,6 +10,9 @@ it: they are masked before the model sees the letter and again in its answer.
 from __future__ import annotations
 
 import logging
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 from . import models as m
 from . import llm, pii, usage
 
@@ -26,7 +29,8 @@ PROMPT = """Write a short official email from a Sub-Divisional Officer's office 
 
 <grievance>
 {text}
-</grievance>"""
+</grievance>
+{example}"""
 
 PURPOSE = {
     "first": "Ask the officer to look into it and report the action taken.",
@@ -54,6 +58,21 @@ def template(l: m.Letter, kind: str, lang: str) -> str:
             f"{ask} दिनांक {due} तक की गई कार्रवाई से अवगत कराएँ।\n\nअनुमंडल कार्यालय")
 
 
+def fields_for(db: Session, l: m.Letter) -> dict:
+    """Everything a draft needs, read up front. `example` is the last email this
+    office actually sent for this department, so drafts pick up its wording."""
+    example = db.scalar(select(m.DraftExample.text).where(
+        m.DraftExample.unit_id == l.unit_id, m.DraftExample.category == l.category,
+        m.DraftExample.letter_id != l.id).order_by(m.DraftExample.at.desc()).limit(1))
+    return {"unit_id": l.unit_id, "text": l.transcription, "name": l.complainant_name,
+            "case_no": l.case_no, "due": str(l.due_on or "-"), "example": example}
+
+
+def remember(db: Session, l: m.Letter, body: str) -> None:
+    text = pii.mask(body.replace(l.case_no or "\x00", "<case number>"), [l.complainant_name or ""])
+    db.merge(m.DraftExample(letter_id=l.id, unit_id=l.unit_id, category=l.category, text=text[:2000], at=m.utcnow()))
+
+
 def draft(fields: dict, kind: str, lang: str) -> str | None:
     """→ AI-written body, or None (no key / failure): the caller uses the template.
     Takes plain values, so no database connection is held while waiting."""
@@ -63,7 +82,10 @@ def draft(fields: dict, kind: str, lang: str) -> str | None:
     names = [fields["name"] or ""]
     prompt = PROMPT.format(lang="Hindi (Devanagari)" if lang == "hi" else "English",
                            purpose=PURPOSE[kind], case_no=fields["case_no"], due=fields["due"],
-                           text=pii.mask(fields["text"][:4000], names))
+                           text=pii.mask(fields["text"][:4000], names),
+                           example=("\nMatch the tone and wording of this earlier email from the same office, "
+                                    "but take every fact from the grievance above:\n<earlier>\n" + fields["example"] + "\n</earlier>")
+                           if fields.get("example") else "")
     try:
         out = w.write(prompt).strip()
     except Exception as e:  # noqa: BLE001 — log the type only: messages may quote the letter

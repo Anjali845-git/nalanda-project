@@ -61,7 +61,7 @@ def apply_text(db: Session, letter: m.Letter, text: str, ocr: OcrResult | None =
             letter.category, letter.needs_review = hit, True
             letter.department = category_info(hit)["department"]
             audit(db, "letter.sorted_from_corrections", unit_id=letter.unit_id, target=str(letter.id))
-    letter.due_on = due_date(m.ist_date(letter.received_at), letter.category, letter.priority)
+    letter.due_on = due_date(db, letter.unit_id, m.ist_date(letter.received_at), letter.category, letter.priority)
     letter.state = "ready"
     letter.error = None
     assign_case_no(db, letter)
@@ -85,6 +85,9 @@ def erase_personal_data(db: Session, letter: m.Letter) -> None:
                .values(old_value=None, new_value=None))
     db.execute(delete(m.Translation).where(m.Translation.letter_id == letter.id))
     db.execute(update(m.Followup).where(m.Followup.letter_id == letter.id).values(note=None))
+    db.execute(delete(m.DraftExample).where(m.DraftExample.letter_id == letter.id))
+    db.execute(delete(m.Reminder).where(m.Reminder.letter_id == letter.id))
+    db.execute(update(m.Escalation).where(m.Escalation.letter_id == letter.id).values(reason=None))
     letter.erased_at = m.utcnow()
     audit(db, "letter.erased", unit_id=letter.unit_id, target=letter.case_no)
 

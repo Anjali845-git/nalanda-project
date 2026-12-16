@@ -10,7 +10,7 @@ import hashlib
 import re
 from typing import Protocol
 
-from . import pii
+from . import gemini, pii
 from .config import settings
 
 LANGS = {"en": "English", "hi": "Hindi (Devanagari script)"}
@@ -39,9 +39,8 @@ class TranslateBusy(Exception):
 
 
 class GeminiTranslator:
-    def __init__(self, api_key: str, model: str):
-        from google import genai
-        self.client = genai.Client(api_key=api_key)
+    def __init__(self, model: str):
+        self.client = gemini.client()
         self.model = model
 
     def translate(self, text: str, lang: str) -> str:
@@ -70,13 +69,13 @@ def set_translator(t: Translator | None) -> None:
 
 
 def available() -> bool:
-    return _translator is not None or bool(settings.gemini_api_key)
+    return _translator is not None or gemini.configured()
 
 
 def _get() -> Translator:
     global _translator
     if _translator is None:
-        _translator = GeminiTranslator(settings.gemini_api_key, settings.gemini_model)
+        _translator = GeminiTranslator(settings.gemini_model)
     return _translator
 
 

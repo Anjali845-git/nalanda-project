@@ -5,7 +5,8 @@ services:
     runtime: docker
     plan: free
     region: singapore
-    branch: phase-1-foundation
+    branch: phase-3
+    autoDeployTrigger: checksPass   # a push goes live by itself, but only once GitHub's tests pass
     healthCheckPath: /api/health
     envVars:
       - key: NGIS_DATABASE_URL     # you paste this: Supabase "Session pooler" address

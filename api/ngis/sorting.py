@@ -51,8 +51,15 @@ def sort_letter(text: str) -> dict:
     }
 
 
-def due_date(received: date, category: str | None, priority: str) -> date:
-    days = SLA_DAYS.get(category or "", 30)
+def days_for(db, unit_id: int, category: str | None) -> int:
+    """The office's own target for this category, or the built-in default."""
+    from . import models as m
+    rule = db.get(m.DeadlineRule, (unit_id, category)) if category else None
+    return rule.days if rule else SLA_DAYS.get(category or "", 30)
+
+
+def due_date(db, unit_id: int, received: date, category: str | None, priority: str) -> date:
+    days = days_for(db, unit_id, category)
     if priority == "High":
         days = min(days, HIGH_PRIORITY_MAX_DAYS)
     return received + timedelta(days=days)

@@ -19,7 +19,7 @@ import Base from "../../layouts/Base.astro";
       <summary class="btn-quiet cursor-pointer list-none">＋ परिपत्र या नियम जोड़ें · Add a document</summary>
       <form id="add" class="mt-4 space-y-3">
         <label class="block font-semibold">नाम · Title<input name="title" required maxlength="200" class="field mt-1 font-normal" /></label>
-        <label class="block font-semibold">PDF या .txt<input name="file" type="file" accept=".pdf,.txt" class="field mt-1 py-2 font-normal" /></label>
+        <label class="block font-semibold">PDF, फ़ोटो या .txt<input name="file" type="file" accept=".pdf,.txt,.jpg,.jpeg,.png" class="field mt-1 py-2 font-normal" /></label>
         <label class="block font-semibold">या पाठ चिपकाएँ · or paste the text<textarea name="text" rows="5" class="field mt-1 !min-h-32 py-3 font-normal"></textarea></label>
         <button class="btn-primary w-full">जोड़ें · Add</button>
       </form>

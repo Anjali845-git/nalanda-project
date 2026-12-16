@@ -16,7 +16,7 @@ from datetime import datetime, time as clock, timedelta
 from sqlalchemy import select, update
 
 from . import models as m
-from . import usage
+from . import reminders, usage
 from .database import init_db, session_scope
 from .letters import apply_text, mark, run_retention
 from .ocr import OcrUnavailable, RetryableOcrError, get_engine
@@ -161,6 +161,7 @@ def run_forever(stop: threading.Event | None = None, idle_sleep: float = 1.0) ->
                     n = run_retention(db)
                 if n:
                     log.info("retention: erased personal data from %d letters", n)
+                reminders.prepare()
                 last_retention = time.monotonic()
             if not run_once():
                 stop.wait(idle_sleep)

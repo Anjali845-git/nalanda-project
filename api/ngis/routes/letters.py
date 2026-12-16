@@ -9,12 +9,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
-from .. import features, ocr, translate
+from .. import features, mail, ocr, translate
 from .. import models as m
 from ..config import settings
 from ..deps import Principal, audit, current_device, current_principal, emit, ensure_visible, get_db
 from ..letters import apply_text, assign_case_no, enqueue
-from ..sorting import CATEGORIES, category_info, due_date
+from ..sorting import CATEGORIES, category_info, days_for, due_date
 from ..storage import BadImage, normalise_image, storage
 
 router = APIRouter(prefix="/api", tags=["letters"])
@@ -227,6 +227,11 @@ def get_letter(letter_id: int, p: Principal = Depends(current_principal), db: Se
     out = letter_out(letter, full=True)
     out["features"] = features.for_unit(db, letter.unit_id)
     out["features"]["translate"] &= translate.available()
+    out["features"]["send_email"] = mail.configured()
+    esc_ = db.get(m.Escalation, letter.id)
+    out["escalation"] = {"reason": esc_.reason, "at": esc_.at} if esc_ and not esc_.closed_at else None
+    consent = db.get(m.Consent, letter.id)
+    out["consent"] = consent.status if consent else None
     out["translation"] = current_translation(db, letter)
     out["history"] = [{"field": c.field, "old": c.old_value, "new": c.new_value, "at": c.at}
                       for c in history]
@@ -277,20 +282,20 @@ def update_letter(letter_id: int, body: LetterPatch, p: Principal = Depends(curr
             letter.transcription = changes.pop("transcription")
     if "category" in changes:
         cat = changes.pop("category")
-        if cat not in CATEGORIES:
+        if not _known(db, letter.unit_id, cat):
             raise HTTPException(422, "Unknown category")
         record("category", letter.category, cat)
         letter.category = cat
         letter.department = category_info(cat)["department"]
         letter.needs_review = False
-        letter.due_on = due_date(m.ist_date(letter.received_at), cat, letter.priority)
+        letter.due_on = due_date(db, letter.unit_id, m.ist_date(letter.received_at), cat, letter.priority)
     if "priority" in changes:
         pr = changes.pop("priority")
         if pr not in m.PRIORITIES:
             raise HTTPException(422, "Unknown priority")
         record("priority", letter.priority, pr)
         letter.priority = pr
-        letter.due_on = due_date(m.ist_date(letter.received_at), letter.category, pr)
+        letter.due_on = due_date(db, letter.unit_id, m.ist_date(letter.received_at), letter.category, pr)
     if "status" in changes:
         st = changes.pop("status")
         if st not in m.CASE_STATUSES:
@@ -320,6 +325,12 @@ def confirm_sorting(letter_id: int, p: Principal = Depends(current_principal), d
     return letter_out(letter, full=True)
 
 
+def _known(db: Session, unit_id: int, category: str | None) -> bool:
+    return category in CATEGORIES or db.scalar(select(m.CustomCategory.id).where(
+        m.CustomCategory.unit_id == unit_id, m.CustomCategory.name == category,
+        m.CustomCategory.approved.is_(True))) is not None
+
+
 class FileIn(BaseModel):
     category: str
 
@@ -331,10 +342,10 @@ def file_photo(letter_id: int, body: FileIn, p: Principal = Depends(current_prin
     letter = _get_visible(db, p, letter_id)
     if letter.state not in ("needs_text", "failed") or not letter.image_key or letter.erased_at:
         raise HTTPException(409, "यह पत्र अभी इस तरह दर्ज नहीं हो सकता · This letter can't be filed this way")
-    if body.category not in CATEGORIES:
+    if not _known(db, letter.unit_id, body.category):
         raise HTTPException(422, "Unknown category")
     letter.category, letter.department = body.category, category_info(body.category)["department"]
-    letter.due_on = due_date(m.ist_date(letter.received_at), body.category, letter.priority)
+    letter.due_on = due_date(db, letter.unit_id, m.ist_date(letter.received_at), body.category, letter.priority)
     letter.state, letter.needs_review, letter.error = "ready", False, None
     assign_case_no(db, letter)
     emit(db, letter.unit_id, "letter.updated", letter.id)
@@ -359,5 +370,7 @@ def read_again(letter_id: int, p: Principal = Depends(current_principal),
 
 
 @router.get("/categories")
-def categories(_: Principal = Depends(current_principal)):
-    return [category_info(c) for c in CATEGORIES]
+def categories(p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
+    own = db.scalars(select(m.CustomCategory.name).where(
+        m.CustomCategory.unit_id.in_(p.unit_ids), m.CustomCategory.approved.is_(True)).order_by(m.CustomCategory.id))
+    return [{**category_info(c), "sla_days": days_for(db, p.user.unit_id, c)} for c in [*CATEGORIES, *dict.fromkeys(own)]]

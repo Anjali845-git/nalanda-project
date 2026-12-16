@@ -1,6 +1,7 @@
 """Phase 3: drafting mail to the officer, and tracking whether a reply came."""
 from __future__ import annotations
 
+import logging
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -8,12 +9,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import drafts, features
+from .. import drafts, features, mail
 from .. import models as m
 from ..database import apply_tenant_scope
-from ..deps import Principal, audit, current_principal, emit, ensure_visible, get_db
+from ..deps import Principal, audit, current_principal, emit, ensure_visible, get_db, require_role
 from .letters import _get_visible, letter_out
 
+log = logging.getLogger("ngis")
 router = APIRouter(prefix="/api", tags=["followups"])
 
 
@@ -45,7 +47,12 @@ def draft_email(letter_id: int, body: DraftIn, p: Principal = Depends(current_pr
         if body.lang == "en" else \
         (f"स्मरण पत्र: शिकायत {l.case_no}" if body.kind == "reminder" else f"शिकायत {l.case_no}")
     fallback = drafts.template(l, body.kind, body.lang)
-    fields = {"unit_id": l.unit_id, "text": l.transcription, "name": l.complainant_name, "case_no": l.case_no, "due": str(l.due_on or "-")}
+    if body.kind == "reminder" and body.lang == "hi":   # one may be waiting already
+        ready = db.scalar(select(m.Reminder).join(m.Followup, m.Followup.id == m.Reminder.followup_id).where(
+            m.Reminder.letter_id == l.id, m.Followup.replied_at.is_(None), m.Reminder.for_sent_at == m.Followup.sent_at))
+        if ready:
+            return {"subject": ready.subject, "body": ready.body, "ai": ready.ai}
+    fields = drafts.fields_for(db, l)
     db.commit()   # don't hold a database connection while waiting for the AI
     text = drafts.draft(fields, body.kind, body.lang)
     apply_tenant_scope(db, p.unit_ids)
@@ -55,12 +62,17 @@ def draft_email(letter_id: int, body: DraftIn, p: Principal = Depends(current_pr
 class SentIn(BaseModel):
     officer_id: int | None = None
     days: int = Field(7, ge=1, le=90)
+    body: str | None = Field(None, max_length=10000)
 
 
 @router.post("/letters/{letter_id}/followups", status_code=201)
 def mark_sent(letter_id: int, body: SentIn, p: Principal = Depends(current_principal),
               db: Session = Depends(get_db, scope="function")):
     l = _open_letter(db, p, letter_id)
+    return _record_sent(db, p, l, body)
+
+
+def _record_sent(db: Session, p: Principal, l: m.Letter, body: SentIn) -> dict:
     if l.status == "Resolved":
         raise HTTPException(409, "यह मामला निपट चुका है · This case is already resolved")
     if body.officer_id:
@@ -78,10 +90,47 @@ def mark_sent(letter_id: int, body: SentIn, p: Principal = Depends(current_princ
         db.add(m.Correction(unit_id=l.unit_id, letter_id=l.id, user_id=p.user.id,
                             field="status", old_value="Open", new_value="In Progress"))
         l.status = "In Progress"
+    if body.body and body.body.strip():
+        drafts.remember(db, l, body.body)
     db.flush()
     audit(db, "followup.sent", unit_id=l.unit_id, user_id=p.user.id, target=l.case_no)
     emit(db, l.unit_id, "letter.updated", l.id)
     return _out(f)
+
+
+class SendIn(BaseModel):
+    officer_id: int
+    subject: str = Field(min_length=2, max_length=200, pattern=r"^[^\r\n]+$")
+    body: str = Field(min_length=2, max_length=10000)
+
+
+@router.post("/letters/{letter_id}/send-email", status_code=201)
+def send_email(letter_id: int, body: SendIn, p: Principal = Depends(require_role("admin", "sdo")),
+               db: Session = Depends(get_db, scope="function")):
+    """Sends from the office mailbox. SDO only: this leaves the building."""
+    l = _open_letter(db, p, letter_id)
+    if not mail.configured():
+        raise HTTPException(503, "दफ़्तर का ईमेल अभी नहीं जुड़ा · The office mailbox isn't connected")
+    if not features.enabled(db, l.unit_id, "followups"):
+        raise HTTPException(403, "यह सुविधा बंद है · This is switched off")
+    if l.status == "Resolved":
+        raise HTTPException(409, "यह मामला निपट चुका है · This case is already resolved")
+    o = db.get(m.Officer, body.officer_id)
+    if not o or o.unit_id != l.unit_id or not o.active:
+        raise HTTPException(404, "Not found")
+    if not o.email:
+        raise HTTPException(422, "इस अधिकारी का ईमेल नहीं है · This officer has no email address")
+    to = o.email
+    db.commit()   # don't hold a database connection while talking to the mail server
+    try:
+        mail.send(to, body.subject, body.body)
+    except Exception as e:  # noqa: BLE001 — type only: messages may quote the mail
+        log.error("sending mail failed: %s", type(e).__name__)
+        raise HTTPException(502, "ईमेल नहीं जा पाया · The email could not be sent")
+    apply_tenant_scope(db, p.unit_ids)
+    db.refresh(l)
+    audit(db, "email.sent", unit_id=l.unit_id, user_id=p.user.id, target=l.case_no)
+    return _record_sent(db, p, l, SentIn(officer_id=body.officer_id, body=body.body))
 
 
 @router.get("/letters/{letter_id}/followups")

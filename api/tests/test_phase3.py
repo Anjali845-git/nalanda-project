@@ -370,7 +370,7 @@ def test_statement_counts_one_months_use_per_office():
     c.patch(f"/api/letters/{l['id']}", json={"status": "Resolved"})
     usage.take(l["office_id"], "draft")
     s = c.get("/api/statement").json()
-    assert s["offices"] == [{"name": "Hilsa", "name_hi": None, "code": "HLS", "received": 1, "resolved": 1,
+    assert s["offices"] == [{"id": l["office_id"], "licence": None, "name": "Hilsa", "name_hi": None, "code": "HLS", "received": 1, "resolved": 1,
                              "ai": {"read": 0, "translate": 0, "draft": 1, "assist": 0}}]
     assert c.get("/api/statement?month=2020-01").json()["offices"][0]["received"] == 0
     assert {o["code"] for o in login("admin").get("/api/statement").json()["offices"]} == {"HLS", "RJG"}

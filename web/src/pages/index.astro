@@ -36,7 +36,14 @@ import Base from "../layouts/Base.astro";
   <!-- Only shown when an officer hasn't answered in time -->
   <section id="late-replies" class="card mt-4 hidden border-madder/30 p-2 sm:p-3">
     <h2 class="px-3 pb-1 pt-2 text-xl font-bold text-madder">⏰ जवाब नहीं आया <span class="font-normal text-ink-mute">· no reply yet</span></h2>
+    <p class="px-3 pb-1 text-[15px] text-ink-mute">याद-पत्र तैयार रखे जाते हैं — मामला खोलें, “🔔 याद दिलाएँ” दबाएँ, पढ़ें और भेजें।</p>
     <div id="late-list"></div>
+  </section>
+
+  <!-- SDO and district only, and only when there is something -->
+  <section id="escalated" class="card mt-4 hidden border-madder/30 p-2 sm:p-3">
+    <h2 class="px-3 pb-1 pt-2 text-xl font-bold text-madder">⬆ ज़िले को भेजे गए <span class="font-normal text-ink-mute">· escalated</span></h2>
+    <div id="escalated-list"></div>
   </section>
 
   <!-- Today's work list -->
@@ -131,6 +138,10 @@ import Base from "../layouts/Base.astro";
       api<Letter[]>("/api/followups/late").then((late) => {
         $("late-replies").classList.toggle("hidden", !late.length);
         $("late-list").innerHTML = late.map((l) => letterRow(l)).join("");
+      }).catch(() => {});
+      getMe().then((me) => me.role === "clerk" ? [] : api<Letter[]>("/api/escalations")).then((rows) => {
+        $("escalated").classList.toggle("hidden", !rows.length);
+        $("escalated-list").innerHTML = rows.map((l) => letterRow(l)).join("");
       }).catch(() => {});
       const due = s.overdue + s.due_soon;
       $("work-count").textContent = due ? `(${due})` : "";
