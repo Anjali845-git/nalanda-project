@@ -18,6 +18,9 @@ import Base from "../../layouts/Base.astro";
     let officers: Officer[] = [];
     let related: { linked: Letter[]; suggested: Letter[] } = { linked: [], suggested: [] };
     let contacts: { kind: string; officer: string | null; by: string; at: string }[] = [];
+    type Followup = { id: number; sent_at: string; expect_by: string; replied_at: string | null; note: string | null; late: boolean };
+    let followups: Followup[] = [];
+    let draft: { kind: string; lang: string; subject: string; body: string; ai: boolean } | null = null;
     const officer = () => officers.find((o) => o.office_id === L.office_id && o.category === L.category);
     const KIND: Record<string, string> = { call: "📞 कॉल", print: "🖨 पत्र प्रिंट", whatsapp: "💬 WhatsApp", email: "✉ ईमेल" };
 
@@ -40,6 +43,72 @@ import Base from "../../layouts/Base.astro";
           <p class="text-[15px] text-ink-dim">फ़ोन के कैमरे से स्कैन करें — नंबर अपने आप डायल होगा।</p></div>
         </div>
       </div>`;
+    }
+
+    function replyCard(l: Letter) {
+      if (!l.features?.followups) return "";
+      const wait = followups.find((f) => !f.replied_at);
+      const past = followups.filter((f) => f.replied_at);
+      const done = l.status === "Resolved";
+      if (done && !past.length && !wait) return "";
+      return `
+      <div class="card p-5 sm:p-6">
+        <div class="label mb-3">अधिकारी का जवाब · Officer's reply</div>
+        ${wait ? `<p class="mb-3 rounded-xl px-4 py-3 ${wait.late ? "bg-madder/10 text-madder" : "bg-parchment"}">
+            ${wait.late ? "⏰ <b>जवाब नहीं आया</b>" : "⏳ <b>जवाब का इंतज़ार है</b>"} · भेजा ${fmtDate(wait.sent_at)}, जवाब ${fmtDate(wait.expect_by)} तक</p>` : ""}
+        ${past.map((f) => `<p class="mb-3 rounded-xl bg-leaf/10 px-4 py-3">✓ <b>जवाब आया</b> · ${fmtDate(f.replied_at)}${f.note ? `<br><span class="whitespace-pre-wrap text-[15px]">${esc(f.note)}</span>` : ""}</p>`).join("")}
+        ${done ? "" : draft ? `
+          <div class="space-y-3">
+            <div class="flex items-center justify-between gap-2"><b>${esc(draft.subject)}</b>
+              <button data-draft="${draft.lang === "hi" ? "en" : "hi"}" class="btn-quiet !min-h-10 !px-3 text-[15px]">${draft.lang === "hi" ? "English" : "हिंदी"}</button></div>
+            <textarea id="draft-body" rows="8" class="field !min-h-44 py-3" aria-label="Email text">${esc(draft.body)}</textarea>
+            <p class="text-[15px] text-ink-mute">${draft.ai ? "AI ने लिखा है — भेजने से पहले पढ़ लें।" : "तैयार नमूना है — जो चाहें बदल लें।"}</p>
+            <div class="grid grid-cols-2 gap-2">
+              <button id="draft-open" class="btn-primary">✉ ईमेल में खोलें</button>
+              <button id="draft-sent" class="btn-quiet">✓ मैंने भेज दिया</button>
+            </div>
+            <button id="draft-close" class="text-[15px] font-semibold text-ink-mute">रहने दें · Cancel</button>
+          </div>` : wait ? `
+          <form id="reply-form" class="space-y-3">
+            <textarea id="reply-note" rows="2" maxlength="2000" class="field py-3" placeholder="क्या जवाब आया? (लिखना ज़रूरी नहीं)" aria-label="What the officer replied"></textarea>
+            <div class="grid grid-cols-2 gap-2">
+              <button class="btn-primary">✓ जवाब आ गया</button>
+              <button type="button" data-draft="hi" data-kind="reminder" class="btn-quiet">🔔 याद दिलाएँ</button>
+            </div>
+          </form>` : `<button data-draft="hi" data-kind="first" class="btn-quiet w-full">✍ ईमेल लिखें · Write the email</button>`}
+      </div>`;
+    }
+
+    function wireReply() {
+      root.querySelectorAll<HTMLButtonElement>("[data-draft]").forEach((b) => b.addEventListener("click", async () => {
+        b.disabled = true;
+        b.innerHTML = `<span class="spinner"></span>`;
+        const kind = b.dataset.kind ?? draft?.kind ?? "first", lang = b.dataset.draft!;
+        try { draft = { kind, lang, ...(await api<{ subject: string; body: string; ai: boolean }>(`/api/letters/${id}/draft-email`, { method: "POST", json: { kind, lang } })) }; }
+        catch (e: any) { toast(e.message, "err"); }
+        render();
+      }));
+      const body = document.getElementById("draft-body") as HTMLTextAreaElement | null;
+      body?.addEventListener("input", () => { if (draft) draft.body = body.value; });
+      document.getElementById("draft-close")?.addEventListener("click", () => { draft = null; render(); });
+      document.getElementById("draft-open")?.addEventListener("click", () => {
+        location.href = `mailto:${officer()?.email ?? ""}?subject=${encodeURIComponent(draft!.subject)}&body=${encodeURIComponent(draft!.body)}`;
+      });
+      document.getElementById("draft-sent")?.addEventListener("click", async () => {
+        const o = officer();
+        try {
+          await api(`/api/letters/${id}/followups`, { method: "POST", json: { officer_id: o?.id ?? null } });
+          api(`/api/letters/${id}/contacts`, { method: "POST", json: { kind: "email", officer_id: o?.id ?? null } }).catch(() => {});
+          draft = null; await load(); toast("✓ 7 दिन में जवाब न आया तो याद दिलाएँगे");
+        } catch (e: any) { toast(e.message, "err"); }
+      });
+      document.getElementById("reply-form")?.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const wait = followups.find((f) => !f.replied_at)!;
+        const note = (document.getElementById("reply-note") as HTMLTextAreaElement).value;
+        try { await api(`/api/followups/${wait.id}/reply`, { method: "POST", json: { note } }); await load(); toast("✓ दर्ज हुआ · Saved"); }
+        catch (err: any) { toast(err.message, "err"); }
+      });
     }
 
     function relatedCard() {
@@ -177,6 +246,7 @@ import Base from "../../layouts/Base.astro";
           </div>` : ""}
 
           ${ready && !l.erased ? actionsCard(l) : ""}
+          ${ready && !l.erased ? replyCard(l) : ""}
           ${ready ? relatedCard() : ""}
 
           <details class="card group p-5 sm:p-6">
@@ -224,6 +294,7 @@ import Base from "../../layouts/Base.astro";
         </section>
       </div>`;
       wire();
+      wireReply();
     }
 
     async function patch(body: Record<string, unknown>, msg: string) {
@@ -275,8 +346,9 @@ import Base from "../../layouts/Base.astro";
     }
 
     async function load() {
-      [L, related, contacts] = await Promise.all([
-        api<Letter>(`/api/letters/${id}`), api(`/api/letters/${id}/related`), api(`/api/letters/${id}/contacts`)]);
+      [L, related, contacts, followups] = await Promise.all([
+        api<Letter>(`/api/letters/${id}`), api(`/api/letters/${id}/related`), api(`/api/letters/${id}/contacts`),
+        api(`/api/letters/${id}/followups`)]);
       render();
     }
 
@@ -288,7 +360,8 @@ import Base from "../../layouts/Base.astro";
     const es = new EventSource("/api/events");
     es.addEventListener("letter.updated", (e) => {
       const tx = document.getElementById("tx") as HTMLTextAreaElement | null;
-      const typing = tx && tx.value !== tx.defaultValue;
+      const note = document.getElementById("reply-note") as HTMLTextAreaElement | null;
+      const typing = (tx && tx.value !== tx.defaultValue) || note?.value || draft;
       if (JSON.parse((e as MessageEvent).data).letter_id === id && !typing) load().catch(() => {});
     });
   </script>

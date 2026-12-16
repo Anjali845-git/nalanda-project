@@ -20,7 +20,7 @@ DO $$
 DECLARE t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY['letters', 'corrections', 'devices', 'events', 'pairings',
-                           'officers', 'contacts', 'issue_links', 'feature_flags', 'translations', 'photos'] LOOP
+                           'officers', 'contacts', 'issue_links', 'feature_flags', 'translations', 'photos', 'followups'] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);
     EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON %I', t);

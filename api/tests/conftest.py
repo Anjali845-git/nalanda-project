@@ -21,7 +21,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from PIL import Image  # noqa: E402
 
 from ngis import models as m  # noqa: E402
-from ngis import ocr, translate  # noqa: E402
+from ngis import drafts, ocr, translate  # noqa: E402
 from ngis.database import Base, engine, is_postgres, session_scope  # noqa: E402
 from ngis.main import app  # noqa: E402
 from ngis.routes import auth as auth_routes  # noqa: E402
@@ -41,6 +41,7 @@ def fresh_db():
     auth_routes._attempts.clear()
     ocr.set_engine(None)
     translate.set_translator(None)
+    drafts.set_writer(None)
     with session_scope() as db:
         nld = m.Unit(code="NLD", kind="district", name="Nalanda")
         db.add(nld); db.flush()

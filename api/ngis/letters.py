@@ -78,6 +78,7 @@ def erase_personal_data(db: Session, letter: m.Letter) -> None:
                                           m.Correction.field.in_(PERSONAL_FIELDS))
                .values(old_value=None, new_value=None))
     db.execute(delete(m.Translation).where(m.Translation.letter_id == letter.id))
+    db.execute(update(m.Followup).where(m.Followup.letter_id == letter.id).values(note=None))
     letter.erased_at = m.utcnow()
     audit(db, "letter.erased", unit_id=letter.unit_id, target=letter.case_no)
 

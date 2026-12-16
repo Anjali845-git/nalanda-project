@@ -273,3 +273,19 @@ class Photo(Base):
     key: Mapped[str] = mapped_column(String(200), primary_key=True)
     unit_id: Mapped[int] = mapped_column(ForeignKey("units.id"), index=True)
     data: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+# ------------------------------------------------------------------ Phase 3
+class Followup(Base):
+    """'We wrote to the officer and are waiting for an answer.' Marked by a
+    person: NGIS doesn't read anyone's mailbox."""
+    __tablename__ = "followups"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    unit_id: Mapped[int] = mapped_column(ForeignKey("units.id"), index=True)
+    letter_id: Mapped[int] = mapped_column(ForeignKey("letters.id"), index=True)
+    officer_id: Mapped[int | None] = mapped_column(ForeignKey("officers.id"))
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    sent_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    expect_by: Mapped[date] = mapped_column(Date)
+    replied_at: Mapped[datetime | None] = mapped_column(DateTime)
+    note: Mapped[str | None] = mapped_column(Text)

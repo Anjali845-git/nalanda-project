@@ -33,6 +33,12 @@ import Base from "../layouts/Base.astro";
     <span aria-hidden="true">→</span>
   </a>
 
+  <!-- Only shown when an officer hasn't answered in time -->
+  <section id="late-replies" class="card mt-4 hidden border-madder/30 p-2 sm:p-3">
+    <h2 class="px-3 pb-1 pt-2 text-xl font-bold text-madder">⏰ जवाब नहीं आया <span class="font-normal text-ink-mute">· no reply yet</span></h2>
+    <div id="late-list"></div>
+  </section>
+
   <!-- Today's work list -->
   <section id="work" class="card mt-6 scroll-mt-24 p-2 sm:p-3">
     <div class="flex items-center justify-between gap-3 px-3 pb-1 pt-2">
@@ -122,6 +128,10 @@ import Base from "../layouts/Base.astro";
         api("/api/summary"), api<Letter[]>("/api/letters?view=today&limit=20"),
         api<Letter[]>("/api/letters?view=recent&limit=6"),
       ]);
+      api<Letter[]>("/api/followups/late").then((late) => {
+        $("late-replies").classList.toggle("hidden", !late.length);
+        $("late-list").innerHTML = late.map((l) => letterRow(l)).join("");
+      }).catch(() => {});
       const due = s.overdue + s.due_soon;
       $("work-count").textContent = due ? `(${due})` : "";
       $("work-sub").textContent = s.overdue

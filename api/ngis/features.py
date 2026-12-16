@@ -11,6 +11,7 @@ DEFAULTS = {
     "learning": True,     # follow the office's own past corrections
     "whatsapp": True,     # share button (opens WhatsApp; nothing is sent by us)
     "translate": True,    # Hindi ↔ English on request (Gemini; names and numbers hidden)
+    "followups": True,    # draft mail to the officer and track the reply
     # Off by default: the browser's speech service (Google, in Chrome) hears
     # the audio. An office must choose that knowingly.
     "voice": False,
