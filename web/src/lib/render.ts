@@ -10,7 +10,7 @@ const STATE_BADGE: Record<string, string> = {
 export function letterRow(l: Letter, opts: { fresh?: boolean } = {}): string {
   const ready = l.state === "ready";
   const title = ready
-    ? `${esc(catHi(l.category))} <span class="font-normal text-ink-mute">· ${esc(catEn(l.category))}</span>`
+    ? `${esc(catHi(l.category))} ${catEn(l.category) ? `<span class="font-normal text-ink-mute">· ${esc(catEn(l.category))}</span>` : ""}`
     : `नया पत्र <span class="font-normal text-ink-mute">· New letter</span>`;
   const where = [l.village, l.block].filter(Boolean).map(esc).join(", ");
   const sub = l.summary_en ? esc(l.summary_en) : where || (ready ? esc(l.department ?? "") : "फ़ोन से आया · from phone");

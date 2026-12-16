@@ -31,6 +31,7 @@ import Base from "../../layouts/Base.astro";
     const id = Number(params.get("id"));
     ($("back") as HTMLAnchorElement).href = `/case/?id=${id}`;
     const lang = $("lang") as HTMLSelectElement, officer = $("officer") as HTMLSelectElement;
+    try { if (localStorage.getItem("ngis-lang") === "en") lang.value = "en"; } catch {}
     let edited = false;
 
     async function draw() {

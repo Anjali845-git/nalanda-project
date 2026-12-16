@@ -26,6 +26,7 @@ const { title, app = true } = Astro.props;
           </a>
           <span id="office-name" class="hidden truncate text-ink-mute sm:inline"></span>
           <div class="ml-auto flex items-center gap-2">
+            <button type="button" data-lang-toggle data-raw class="btn-quiet !min-h-10 !px-3 text-[15px]">English</button>
             <a href="/cases/" class="btn-quiet hidden !min-h-10 !px-3 text-[15px] sm:inline-flex">🔍 खोजें</a>
             <details class="relative" id="user-menu">
               <summary class="btn-quiet !min-h-10 cursor-pointer list-none !px-3 text-[15px]">
@@ -47,9 +48,16 @@ const { title, app = true } = Astro.props;
         <div class="rule"></div>
       </header>
     )}
+    {!app && (
+      <div class="flex justify-end p-4"><button type="button" data-lang-toggle data-raw class="btn-quiet !min-h-10 !px-3 text-[15px]">English</button></div>
+    )}
     <main class="mx-auto max-w-6xl px-4 pb-24 pt-6 sm:px-6 sm:pt-8">
       <slot />
     </main>
+    <script>
+      import { start } from "../lib/i18n";
+      start();
+    </script>
     <script>
       fetch("/api/health").then((r) => r.json())
         .then((h) => document.getElementById("test-site")!.classList.toggle("hidden", !h.test_site)).catch(() => {});

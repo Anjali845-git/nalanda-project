@@ -140,7 +140,7 @@ import Base from "../../layouts/Base.astro";
         <div class="label mb-2 mt-5">हर महीने · Month by month</div>
         <ul class="space-y-2 text-[15px]">${a.months.map((x: any) => `
           <li class="grid grid-cols-[4.5rem_1fr_auto] items-center gap-3">
-            <span>${new Date(x.month + "-01T00:00").toLocaleDateString("hi-IN", { month: "short", year: "2-digit" })}</span>
+            <span>${new Date(x.month + "-01T00:00").toLocaleDateString(document.documentElement.lang === "en" ? "en-IN" : "hi-IN", { month: "short", year: "2-digit" })}</span>
             <span class="h-2.5 overflow-hidden rounded-full bg-ink/5" aria-hidden="true"><span class="block h-full rounded-full bg-terracotta" style="width:${x.percent}%"></span></span>
             <span><b>${x.percent}%</b> <span class="text-ink-mute">· ${x.right}/${x.checked}</span></span></li>`).join("")}</ul>`;
       if (a.read_by_ai) $("accuracy").innerHTML += `

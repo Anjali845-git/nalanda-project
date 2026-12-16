@@ -38,7 +38,7 @@ import Base from "../../layouts/Base.astro";
         ${data.offices.filter((o) => o.licence).map((o) => `
           <div class="mt-4 rounded-xl bg-parchment p-4">
             <b>बिल · Invoice — ${esc(o.name_hi ?? o.name)}</b><br>
-            NGIS दफ़्तर लाइसेंस, एक साल, ${esc(new Date(o.licence!.valid_until).toLocaleDateString("hi-IN", { day: "numeric", month: "long", year: "numeric" }))} तक
+            NGIS दफ़्तर लाइसेंस, एक साल, ${esc(new Date(o.licence!.valid_until).toLocaleDateString(document.documentElement.lang === "en" ? "en-IN" : "hi-IN", { day: "numeric", month: "long", year: "numeric" }))} तक
             <span class="float-right text-xl font-bold">${rs(o.licence!.yearly_fee)}</span>
           </div>`).join("")}
         ${f ? `<p class="mt-4">फ़ीस · Fee: <b>${data.offices.length} × ${rs(f)} = ${rs(data.offices.length * f)} सालाना</b> (${rs(data.offices.length * f / 12)} महीना)</p>` : ""}`;

@@ -129,9 +129,9 @@ import Base from "../../layouts/Base.astro";
             <textarea id="reply-note" rows="2" maxlength="2000" class="field py-3" placeholder="क्या जवाब आया? (लिखना ज़रूरी नहीं)" aria-label="What the officer replied"></textarea>
             <div class="grid grid-cols-2 gap-2">
               <button class="btn-primary">✓ जवाब आ गया</button>
-              <button type="button" data-draft="hi" data-kind="reminder" class="btn-quiet">🔔 याद दिलाएँ</button>
+              <button type="button" data-draft="${document.documentElement.lang === "en" ? "en" : "hi"}" data-kind="reminder" class="btn-quiet">🔔 याद दिलाएँ</button>
             </div>
-          </form>` : `<button data-draft="hi" data-kind="first" class="btn-quiet w-full">✍ ईमेल लिखें · Write the email</button>`}
+          </form>` : `<button data-draft="${document.documentElement.lang === "en" ? "en" : "hi"}" data-kind="first" class="btn-quiet w-full">✍ ईमेल लिखें · Write the email</button>`}
       </div>`;
     }
 
@@ -339,7 +339,7 @@ import Base from "../../layouts/Base.astro";
               <span class="grid size-16 place-items-center rounded-2xl bg-parchment text-4xl" aria-hidden="true">${l.icon}</span>
               <div>
                 <div class="text-3xl font-bold">${ready ? esc(catHi(l.category)) : "—"}</div>
-                <div class="text-ink-mute">${ready ? esc(catEn(l.category)) + " · " + esc(l.department ?? "") : ""}</div>
+                <div class="text-ink-mute">${ready ? [catEn(l.category), l.department].filter(Boolean).map(esc).join(" · ") : ""}</div>
               </div>
             </div>
 

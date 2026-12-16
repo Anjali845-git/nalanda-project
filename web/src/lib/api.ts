@@ -1,3 +1,4 @@
+import { isEn } from "./i18n";
 // Tiny API client. Session is an httpOnly cookie, so nothing secret lives in JS.
 
 export class ApiError extends Error {
@@ -64,8 +65,8 @@ const HI: Record<string, string> = {
   "Health / Swasthya": "स्वास्थ्य", "Electricity / Bijli": "बिजली", "Education / Shiksha": "शिक्षा",
   "MGNREGA / Rozgar": "मनरेगा", "Pension / Samajik Suraksha": "पेंशन", "Other / Anya": "अन्य",
 };
-export const catHi = (c: string | null) => (c ? HI[c] ?? c : "—");
-export const catEn = (c: string | null) => (c ? c.split("/")[0].trim() : "");
+export const catHi = (c: string | null) => (c ? (isEn ? c.split("/")[0].trim() : HI[c] ?? c) : "—");
+export const catEn = (c: string | null) => (c && !isEn ? c.split("/")[0].trim() : "");
 
 export function deadlineChip(l: Letter): string {
   if (l.status === "Resolved") return `<span class="chip bg-leaf/15 text-leaf">✓ निपटाया</span>`;
@@ -88,4 +89,4 @@ export function toast(msg: string, kind: "ok" | "err" = "ok") {
 }
 
 export const fmtDate = (s: string | null) =>
-  s ? new Date(s.length <= 10 ? s : s + "Z").toLocaleDateString("hi-IN", { day: "numeric", month: "short" }) : "—";
+  s ? new Date(s.length <= 10 ? s : s + "Z").toLocaleDateString(isEn ? "en-IN" : "hi-IN", { day: "numeric", month: "short" }) : "—";

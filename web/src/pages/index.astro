@@ -123,7 +123,7 @@ import Base from "../layouts/Base.astro";
     import { emptyState, letterRow } from "../lib/render";
 
     const $ = (id: string) => document.getElementById(id)!;
-    $("today").textContent = new Date().toLocaleDateString("hi-IN", { weekday: "long", day: "numeric", month: "long" });
+    $("today").textContent = new Date().toLocaleDateString(document.documentElement.lang === "en" || localStorage.getItem("ngis-lang") === "en" ? "en-IN" : "hi-IN", { weekday: "long", day: "numeric", month: "long" });
     getMe().then((me) => ($("hello-name").textContent = `, ${me.name}`));
 
     // ---------------- data

@@ -16,7 +16,7 @@ import Base from "../../layouts/Base.astro";
         <div class="card flex flex-wrap items-center gap-4 p-4">
           <span class="grid size-14 place-items-center rounded-2xl bg-parchment text-3xl" aria-hidden="true">${d.icon}</span>
           <div class="min-w-0 flex-1">
-            <div class="text-xl font-bold">${esc(catHi(d.category))} <span class="text-base font-normal text-ink-mute">· ${esc(catEn(d.category))}</span></div>
+            <div class="text-xl font-bold">${esc(catHi(d.category))} ${catEn(d.category) ? `<span class="text-base font-normal text-ink-mute">· ${esc(catEn(d.category))}</span>` : ""}</div>
             <div class="mt-1 flex flex-wrap gap-2">
               <span class="chip bg-ink/5 text-ink-dim">${d.open} खुले · open</span>
               ${d.overdue ? `<span class="chip bg-madder text-[#FFF8EA]">${d.overdue} देर से · late</span>` : `<span class="chip bg-leaf/15 text-leaf">✓ समय पर</span>`}
