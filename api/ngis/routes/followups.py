@@ -45,7 +45,7 @@ def draft_email(letter_id: int, body: DraftIn, p: Principal = Depends(current_pr
         if body.lang == "en" else \
         (f"स्मरण पत्र: शिकायत {l.case_no}" if body.kind == "reminder" else f"शिकायत {l.case_no}")
     fallback = drafts.template(l, body.kind, body.lang)
-    fields = {"text": l.transcription, "name": l.complainant_name, "case_no": l.case_no, "due": str(l.due_on or "-")}
+    fields = {"unit_id": l.unit_id, "text": l.transcription, "name": l.complainant_name, "case_no": l.case_no, "due": str(l.due_on or "-")}
     db.commit()   # don't hold a database connection while waiting for the AI
     text = drafts.draft(fields, body.kind, body.lang)
     apply_tenant_scope(db, p.unit_ids)

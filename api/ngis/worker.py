@@ -16,6 +16,7 @@ from datetime import timedelta
 from sqlalchemy import select, update
 
 from . import models as m
+from . import usage
 from .database import init_db, session_scope
 from .letters import apply_text, mark, run_retention
 from .ocr import OcrUnavailable, RetryableOcrError, get_engine
@@ -73,7 +74,7 @@ def process_read_letter(job_id: int) -> None:
         letter = db.get(m.Letter, job.letter_id)
         letter.state = "reading"
         mark(db, letter, "letter.updated")
-        image_key = letter.image_key
+        image_key, unit_id = letter.image_key, letter.unit_id
 
     try:
         engine = get_engine()
@@ -81,6 +82,15 @@ def process_read_letter(job_id: int) -> None:
         with session_scope(unit_ids=None) as db:
             letter = db.get(m.Letter, job.letter_id)
             letter.state = "needs_text"
+            mark(db, letter, "letter.updated")
+        _finish(job_id, ok=True)
+        return
+
+    if not usage.take(unit_id, "read"):
+        with session_scope(unit_ids=None) as db:
+            letter = db.get(m.Letter, job.letter_id)
+            letter.state = "needs_text"
+            letter.error = "आज की AI सीमा पूरी हो गई — पत्र टाइप करें · Today's AI limit is used up, please type the letter"
             mark(db, letter, "letter.updated")
         _finish(job_id, ok=True)
         return

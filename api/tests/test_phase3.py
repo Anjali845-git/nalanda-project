@@ -117,3 +117,55 @@ def test_erasure_wipes_the_reply_note():
         erase_personal_data(db, db.get(m.Letter, l["id"]))
     with session_scope() as db:
         assert db.get(m.Followup, f["id"]).note is None
+
+
+# ------------------------------------------------------------ daily AI limits
+def _limits(monkeypatch, **kw):
+    from ngis import usage
+    monkeypatch.setattr(usage, "limits", lambda: {"read": 5, "translate": 5, "draft": 5, **kw})
+
+
+def test_drafts_fall_back_to_the_template_at_the_limit(monkeypatch):
+    _limits(monkeypatch, draft=2)
+    w = FakeWriter()
+    drafts.set_writer(w)
+    c = login("clerk.hilsa")
+    url = f"/api/letters/{typed(c, HINDI)['id']}/draft-email"
+    assert [c.post(url, json={}).json()["ai"] for _ in range(3)] == [True, True, False]
+    assert len(w.prompts) == 2
+    assert c.get("/api/ai-usage").json()["draft"] == {"used": 2, "limit": 2}
+
+
+def test_each_office_has_its_own_limit(monkeypatch):
+    from ngis import usage
+    _limits(monkeypatch, read=1)
+    with session_scope() as db:
+        a, b = db.scalars(select(m.Unit.id).where(m.Unit.code.in_(["HLS", "RJG"]))).all()
+    assert usage.take(a, "read") and not usage.take(a, "read") and usage.take(b, "read")
+
+
+def test_translation_stops_at_the_limit(monkeypatch):
+    from ngis import translate
+
+    from .test_phase2_rest import FakeTranslator
+    _limits(monkeypatch, translate=0)
+    fake = FakeTranslator()
+    translate.set_translator(fake)
+    c = login("clerk.hilsa")
+    assert c.post(f"/api/letters/{typed(c, HINDI)['id']}/translate", json={}).status_code == 429
+    assert fake.seen == []
+
+
+def test_photo_waits_to_be_typed_at_the_limit(monkeypatch):
+    from ngis import ocr, worker
+
+    from .conftest import FakeOcr, jpeg_bytes
+    _limits(monkeypatch, read=0)
+    fake = FakeOcr()
+    ocr.set_engine(fake)
+    c = login("clerk.hilsa")
+    r = c.post("/api/letters/upload", files={"file": ("a.jpg", jpeg_bytes(), "image/jpeg")})
+    assert r.status_code == 201
+    assert worker.run_once()
+    l = c.get(f"/api/letters/{r.json()['id']}").json()
+    assert fake.calls == 0 and l["state"] == "needs_text" and l["has_image"]

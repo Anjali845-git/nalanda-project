@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import features, learn, translate
+from .. import features, learn, translate, usage
 from .. import models as m
 from ..database import apply_tenant_scope
 from ..deps import Principal, audit, current_principal, emit, ensure_visible, get_db, require_role
@@ -147,6 +147,8 @@ def translate_letter(letter_id: int, body: TranslateIn, p: Principal = Depends(c
         raise HTTPException(503, "अनुवाद अभी चालू नहीं है · Translation isn't set up yet")
     # Don't hold a database connection while waiting for the AI.
     db.commit()
+    if not usage.take(unit_id, "translate"):
+        raise HTTPException(429, "आज की अनुवाद सीमा पूरी हो गई, कल फिर करें · Today's translation limit is used up")
     try:
         out, complete = translate.translate(text, lang, [l.complainant_name or ""])
     except translate.TranslateBusy:
@@ -293,6 +295,11 @@ def search(q: str = Query(min_length=2, max_length=200), p: Principal = Depends(
 @router.get("/accuracy")
 def accuracy(p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     return learn.accuracy(db, p.unit_ids)
+
+
+@router.get("/ai-usage")
+def ai_usage(p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
+    return usage.today(db, p.unit_ids, p.user.unit_id)
 
 
 # ---------------------------------------------------------------- switches

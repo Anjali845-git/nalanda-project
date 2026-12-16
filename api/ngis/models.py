@@ -289,3 +289,12 @@ class Followup(Base):
     expect_by: Mapped[date] = mapped_column(Date)
     replied_at: Mapped[datetime | None] = mapped_column(DateTime)
     note: Mapped[str | None] = mapped_column(Text)
+
+
+class AiUsage(Base):
+    """Paid AI calls per office, per day in India, per kind."""
+    __tablename__ = "ai_usage"
+    unit_id: Mapped[int] = mapped_column(ForeignKey("units.id"), primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(16), primary_key=True)
+    calls: Mapped[int] = mapped_column(Integer, default=0)

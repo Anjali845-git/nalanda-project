@@ -13,7 +13,7 @@ import logging
 from typing import Protocol
 
 from . import models as m
-from . import pii
+from . import pii, usage
 from .config import settings
 
 log = logging.getLogger("ngis")
@@ -87,7 +87,7 @@ def draft(fields: dict, kind: str, lang: str) -> str | None:
     """→ AI-written body, or None (no key / failure): the caller uses the template.
     Takes plain values, so no database connection is held while waiting."""
     w = _get()
-    if not w or not fields["text"]:
+    if not w or not fields["text"] or not usage.take(fields["unit_id"], "draft"):
         return None
     names = [fields["name"] or ""]
     prompt = PROMPT.format(lang="Hindi (Devanagari)" if lang == "hi" else "English",

@@ -47,6 +47,8 @@ Tests: `cd api && .venv/bin/python -m pytest -q`
 | Accuracy | `GET /api/accuracy`: share of *checked* letters sorted right first time. `python -m ngis.evals` is a 30-letter **synthetic** regression set, not real-world accuracy. |
 | Translation | On request, Hindi ↔ English with Gemini (`ngis/translate.py`). Recognised names, phones and ID numbers are replaced by tokens first and restored here. Masking is pattern-based, so an unusually written name can slip through. Saved per letter; editing the letter retires the old translation. |
 | Erasure | Also wipes the copies of personal text in the edit history and translations. |
+| Officer replies | Draft mail to the officer (Gemini with a key, a template without; no citizen name or phone). A person sends it and marks "sent"; overdue replies show on the home page. NGIS does not read any mailbox. |
+| AI limits | Per office, per day: `NGIS_AI_DAILY_READS` (300), `NGIS_AI_DAILY_TRANSLATIONS` (100), `NGIS_AI_DAILY_DRAFTS` (100). At the limit, photos wait to be typed and drafts use the template. |
 | Switches | Per-office features in `ngis/features.py`. Voice typing is off by default: in Chrome the audio goes to Google. |
 
 ### Server processes

@@ -35,6 +35,7 @@ import Base from "../../layouts/Base.astro";
 
   <section id="switches-card" class="card mt-6 hidden p-5 sm:p-6">
     <h2 class="text-xl font-bold">🎛 सुविधाएँ · Features</h2>
+    <p id="ai-usage" class="mb-2 text-[15px] text-ink-mute"></p>
     <div id="switches" class="mt-3 divide-y divide-hair"></div>
   </section>
 
@@ -146,6 +147,12 @@ import Base from "../../layouts/Base.astro";
         <p class="mt-4 text-[15px] text-ink-mute">📷 AI ने ${a.read_by_ai} फ़ोटो पढ़े; ${a.reading_fixed} का पाठ लोगों ने सुधारा (${a.days} दिन)।</p>`;
     }
 
+    async function loadUsage() {
+      const u = await api<Record<string, { used: number; limit: number }>>("/api/ai-usage");
+      const name: Record<string, string> = { read: "📷 फ़ोटो पढ़े", translate: "🌐 अनुवाद", draft: "✍ ईमेल लिखे" };
+      $("ai-usage").textContent = "आज AI · AI today: " + Object.entries(u).map(([k, v]) => `${name[k]} ${v.used}/${v.limit}`).join("  ·  ");
+    }
+
     const SWITCH: Record<string, [string, string]> = {
       duplicates: ["एक जैसी शिकायतें सुझाएँ · Same-problem suggestions", "एक ही समस्या के पत्र साथ दिखाता है"],
       learning: ["आपके सुधारों से सीखें · Learn from corrections", "मिलते-जुलते नए पत्र वैसे ही छाँटता है"],
@@ -155,6 +162,7 @@ import Base from "../../layouts/Base.astro";
       voice: ["🎤 बोलकर लिखें · Voice typing", "ध्यान दें: Chrome में आवाज़ Google को जाती है"],
     };
     async function loadSwitches() {
+      loadUsage().catch(() => {});
       const f = await api("/api/features");
       $("switches").innerHTML = Object.entries(SWITCH).map(([k, [t, d]]) => `
         <label class="flex cursor-pointer items-center gap-4 py-3"><span class="flex-1"><b>${t}</b><br><span class="text-[15px] text-ink-mute">${d}</span></span>
