@@ -3,8 +3,8 @@ import { catEn, catHi, deadlineChip, esc, fmtDate, type Letter } from "./api";
 const STATE_BADGE: Record<string, string> = {
   queued: `<span class="chip bg-indigo/10 text-indigo"><span class="spinner"></span> पढ़ रहे हैं…</span>`,
   reading: `<span class="chip bg-indigo/10 text-indigo"><span class="spinner"></span> पढ़ रहे हैं…</span>`,
-  needs_text: `<span class="chip bg-saffron/25 text-madder">✍ टाइप करना है</span>`,
-  failed: `<span class="chip bg-saffron/25 text-madder">✍ टाइप करना है</span>`,
+  needs_text: `<span class="chip bg-saffron/25 text-madder">👆 विभाग चुनें</span>`,
+  failed: `<span class="chip bg-saffron/25 text-madder">👆 विभाग चुनें</span>`,
 };
 
 export function letterRow(l: Letter, opts: { fresh?: boolean } = {}): string {

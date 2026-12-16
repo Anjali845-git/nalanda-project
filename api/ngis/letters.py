@@ -33,6 +33,8 @@ def apply_text(db: Session, letter: m.Letter, text: str, ocr: OcrResult | None =
     """Sort the letter and set its deadline. OCR-extracted fields win over the
     keyword extractor, which only guesses from patterns."""
     s = sort_letter(text)
+    # A person already filed this photo under a department: their choice stands.
+    filed = (letter.category, letter.department, letter.priority, letter.due_on) if letter.state == "ready" else None
     letter.transcription = text
     letter.category = s["category"]
     letter.department = s["department"]
@@ -47,6 +49,10 @@ def apply_text(db: Session, letter: m.Letter, text: str, ocr: OcrResult | None =
         letter.summary_en = ocr.summary_en
         letter.letter_date = ocr.letter_date
         letter.ocr_confidence = ocr.legibility
+    if filed:
+        letter.category, letter.department, letter.priority, letter.due_on = filed
+        letter.needs_review, letter.error = False, None
+        return
     if features.enabled(db, letter.unit_id, "learning"):
         hit = learn.suggest_category(db, letter)
         if hit and hit != letter.category:

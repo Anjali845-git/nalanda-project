@@ -11,7 +11,7 @@ import os
 import socket
 import threading
 import time
-from datetime import timedelta
+from datetime import datetime, time as clock, timedelta
 
 from sqlalchemy import select, update
 
@@ -63,25 +63,37 @@ def _finish(job_id: int, *, ok: bool, error: str | None = None, retry: bool = Fa
             if letter and letter.state in ("queued", "reading"):
                 # Never lose the letter: the clerk can still type it in.
                 letter.state = "needs_text"
-                letter.error = "Photo could not be read automatically — please type the letter."
+                letter.error = "AI यह फ़ोटो नहीं पढ़ पाया — विभाग चुन लें · AI couldn't read this photo: pick the department"
                 mark(db, letter, "letter.updated")
         job.locked_by = None
+
+
+def next_india_morning():
+    """Just after the daily limits reset (midnight in India), as naive UTC."""
+    tomorrow = m.ist_date() + timedelta(days=1)
+    return datetime.combine(tomorrow, clock(0, 5)) - m.IST
 
 
 def process_read_letter(job_id: int) -> None:
     with session_scope(unit_ids=None) as db:
         job = db.get(m.Job, job_id)
         letter = db.get(m.Letter, job.letter_id)
-        letter.state = "reading"
-        mark(db, letter, "letter.updated")
         image_key, unit_id = letter.image_key, letter.unit_id
+        nothing_to_do = letter.erased_at is not None or not image_key or bool(letter.transcription)
+        if not nothing_to_do and letter.state != "ready":   # a case filed by tap stays usable
+            letter.state = "reading"
+            mark(db, letter, "letter.updated")
+    if nothing_to_do:
+        _finish(job_id, ok=True)
+        return
 
     try:
         engine = get_engine()
     except OcrUnavailable:
         with session_scope(unit_ids=None) as db:
             letter = db.get(m.Letter, job.letter_id)
-            letter.state = "needs_text"
+            if letter.state != "ready":
+                letter.state = "needs_text"
             mark(db, letter, "letter.updated")
         _finish(job_id, ok=True)
         return
@@ -89,8 +101,10 @@ def process_read_letter(job_id: int) -> None:
     if not usage.take(unit_id, "read"):
         with session_scope(unit_ids=None) as db:
             letter = db.get(m.Letter, job.letter_id)
-            letter.state = "needs_text"
-            letter.error = "आज की AI सीमा पूरी हो गई — पत्र टाइप करें · Today's AI limit is used up, please type the letter"
+            if letter.state != "ready":
+                letter.state = "needs_text"
+            letter.error = "आज की AI सीमा पूरी हो गई — कल यह पत्र अपने आप पढ़ा जाएगा · Today's AI limit is used up; this will be read automatically tomorrow"
+            db.add(m.Job(kind="read_letter", letter_id=letter.id, run_after=next_india_morning()))
             mark(db, letter, "letter.updated")
         _finish(job_id, ok=True)
         return
@@ -109,9 +123,12 @@ def process_read_letter(job_id: int) -> None:
 
     with session_scope(unit_ids=None) as db:
         letter = db.get(m.Letter, job.letter_id)
-        if result.legibility < ILLEGIBLE_BELOW or not result.transcription.strip():
-            letter.state = "needs_text"
-            letter.error = "The photo is hard to read — please retake it or type the letter."
+        if letter.erased_at or letter.transcription:
+            pass   # erased, or a person typed it while we were reading
+        elif result.legibility < ILLEGIBLE_BELOW or not result.transcription.strip():
+            if letter.state != "ready":
+                letter.state = "needs_text"
+            letter.error = "फ़ोटो साफ़ नहीं है — दोबारा लें, या विभाग चुनें · The photo is hard to read: retake it, or pick the department"
             letter.ocr_confidence = result.legibility
         else:
             apply_text(db, letter, result.transcription, result)

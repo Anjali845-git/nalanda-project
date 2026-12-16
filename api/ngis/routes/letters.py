@@ -9,11 +9,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
-from .. import features, translate
+from .. import features, ocr, translate
 from .. import models as m
 from ..config import settings
 from ..deps import Principal, audit, current_device, current_principal, emit, ensure_visible, get_db
-from ..letters import apply_text, enqueue
+from ..letters import apply_text, assign_case_no, enqueue
 from ..sorting import CATEGORIES, category_info, due_date
 from ..storage import BadImage, normalise_image, storage
 
@@ -270,7 +270,7 @@ def update_letter(letter_id: int, body: LetterPatch, p: Principal = Depends(curr
 
     if "transcription" in changes:
         record("transcription", letter.transcription, changes["transcription"])
-        if letter.state != "ready":
+        if letter.state != "ready" or not letter.transcription:
             # Clerk typed the letter for a photo we couldn't read: sort it now.
             apply_text(db, letter, changes.pop("transcription"))
         else:
@@ -318,6 +318,44 @@ def confirm_sorting(letter_id: int, p: Principal = Depends(current_principal), d
                         field="confirmed", old_value=letter.category, new_value=letter.category))
     emit(db, letter.unit_id, "letter.updated", letter.id)
     return letter_out(letter, full=True)
+
+
+class FileIn(BaseModel):
+    category: str
+
+
+@router.post("/letters/{letter_id}/file")
+def file_photo(letter_id: int, body: FileIn, p: Principal = Depends(current_principal),
+               db: Session = Depends(get_db, scope="function")):
+    """No typing needed: a person looks at the photo and taps the department."""
+    letter = _get_visible(db, p, letter_id)
+    if letter.state not in ("needs_text", "failed") or not letter.image_key or letter.erased_at:
+        raise HTTPException(409, "यह पत्र अभी इस तरह दर्ज नहीं हो सकता · This letter can't be filed this way")
+    if body.category not in CATEGORIES:
+        raise HTTPException(422, "Unknown category")
+    letter.category, letter.department = body.category, category_info(body.category)["department"]
+    letter.due_on = due_date(m.ist_date(letter.received_at), body.category, letter.priority)
+    letter.state, letter.needs_review, letter.error = "ready", False, None
+    assign_case_no(db, letter)
+    emit(db, letter.unit_id, "letter.updated", letter.id)
+    audit(db, "letter.filed_from_photo", unit_id=letter.unit_id, user_id=p.user.id, target=letter.case_no)
+    return letter_out(letter, full=True)
+
+
+@router.post("/letters/{letter_id}/read")
+def read_again(letter_id: int, p: Principal = Depends(current_principal),
+               db: Session = Depends(get_db, scope="function")):
+    letter = _get_visible(db, p, letter_id)
+    if not letter.image_key or letter.transcription or letter.erased_at:
+        raise HTTPException(409, "इस पत्र में पढ़ने को कुछ नहीं है · Nothing to read here")
+    if not ocr.available():
+        raise HTTPException(503, "AI अभी जुड़ा नहीं है · AI isn't connected yet")
+    now = m.utcnow()
+    waiting = db.scalar(select(m.Job.id).where(m.Job.letter_id == letter.id, m.Job.run_after <= now,
+                                               m.Job.state.in_(("queued", "running"))).limit(1))
+    if not waiting:
+        enqueue(db, "read_letter", letter.id)
+    return {"ok": True}
 
 
 @router.get("/categories")

@@ -182,3 +182,59 @@ def test_mcp_output_carries_no_personal_data():
         out = ngis_mcp.safe({**row, "complainant_phone": "9876543210", "transcription": HINDI, "new_field": "x"})
         assert out["case_no"] and set(out) <= set(ngis_mcp.SAFE)
         assert "गीता" not in str(out) and "बेलदारी" not in str(out) and "9876543210" not in str(out)
+
+
+# ------------------------------------------------------------ photos without typing
+def _photo(c):
+    from .conftest import jpeg_bytes
+    r = c.post("/api/letters/upload", files={"file": ("a.jpg", jpeg_bytes(), "image/jpeg")})
+    assert r.status_code == 201
+    return r.json()["id"]
+
+
+def test_photo_becomes_a_case_with_one_tap_and_no_ai():
+    from ngis import worker
+    c = login("clerk.hilsa")
+    i = _photo(c)
+    assert worker.run_once()
+    assert c.post(f"/api/letters/{i}/read").status_code == 503          # no key yet
+    r = c.post(f"/api/letters/{i}/file", json={"category": "Roads / Sadak"}).json()
+    assert r["state"] == "ready" and r["case_no"] and r["due_on"] and r["transcription"] is None
+
+
+def test_reading_later_keeps_the_department_a_person_chose():
+    from ngis import ocr, worker
+
+    from .conftest import FakeOcr
+    c = login("clerk.hilsa")
+    i = _photo(c)
+    assert worker.run_once()
+    filed = c.post(f"/api/letters/{i}/file", json={"category": "Roads / Sadak"}).json()
+    c.patch(f"/api/letters/{i}", json={"status": "In Progress"})
+    ocr.set_engine(FakeOcr())                                             # a key was added
+    assert c.post(f"/api/letters/{i}/read").status_code == 200
+    assert worker.run_once()
+    l = c.get(f"/api/letters/{i}").json()
+    assert "हैंडपंप" in l["transcription"] and l["category"] == "Roads / Sadak"
+    assert l["status"] == "In Progress" and l["case_no"] == filed["case_no"] and l["due_on"] == filed["due_on"]
+
+
+def test_over_the_limit_photo_is_queued_for_tomorrow(monkeypatch):
+    from ngis import ocr, worker
+
+    from .conftest import FakeOcr
+    _limits(monkeypatch, read=0)
+    ocr.set_engine(FakeOcr())
+    c = login("clerk.hilsa")
+    i = _photo(c)
+    assert worker.run_once()
+    with session_scope() as db:
+        job = db.scalar(select(m.Job).where(m.Job.letter_id == i, m.Job.state == "queued"))
+        assert job and job.run_after > m.utcnow()
+    assert not worker.run_once()                                          # not before tomorrow
+
+
+def test_cannot_file_another_offices_photo():
+    c = login("clerk.hilsa")
+    i = _photo(c)
+    assert login("sdo.rajgir").post(f"/api/letters/{i}/file", json={"category": "Roads / Sadak"}).status_code == 404

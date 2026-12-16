@@ -88,6 +88,10 @@ def get_engine() -> OcrEngine:
     return _engine
 
 
+def available() -> bool:
+    return _engine is not None or bool(settings.gemini_api_key)
+
+
 def set_engine(engine: OcrEngine | None) -> None:
     """Tests swap in a fake engine."""
     global _engine
