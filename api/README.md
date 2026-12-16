@@ -49,6 +49,11 @@ Tests: `cd api && .venv/bin/python -m pytest -q`
 | Erasure | Also wipes the copies of personal text in the edit history and translations. |
 | Officer replies | Draft mail to the officer (Gemini with a key, a template without; no citizen name or phone). A person sends it and marks "sent"; overdue replies show on the home page. NGIS does not read any mailbox. |
 | AI limits | Per office, per day: `NGIS_AI_DAILY_READS` (300), `NGIS_AI_DAILY_TRANSLATIONS` (100), `NGIS_AI_DAILY_DRAFTS` (100). At the limit, photos wait to be typed and drafts use the template. |
+| Photos without AI | A person taps the department and the photo is a case; no typing. "Read with AI" fills in the text later and keeps their choice. Over the daily limit, reading is queued for the next morning. |
+| Next steps | A small tool-using agent (`ngis/agent.py`): read-only tools, at most 5 steps, falls back to plain rules without a model. |
+| Rules Q&A | RAG over documents an office adds (`ngis/rules.py`): local retrieval, then an answer from those passages only, with citations. Without a model it shows the passages. Scanned PDFs have no text and are refused. |
+| Local model | Set `NGIS_OLLAMA_URL` to run drafts, advice and rules answers on your own machine. Tested against Ollama's API shape only, not with a real model yet. |
+| Status & statement | `/status/` for queue and server health; `/statement/` for one month's use per office, with an optional fee. |
 | Switches | Per-office features in `ngis/features.py`. Voice typing is off by default: in Chrome the audio goes to Google. |
 
 ### Server processes
