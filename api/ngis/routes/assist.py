@@ -1,0 +1,93 @@
+"""Phase 3: next-step advice on a case, and questions over the office's rules."""
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from .. import agent, features, llm, rules, usage
+from .. import models as m
+from ..database import apply_tenant_scope
+from ..deps import Principal, audit, current_principal, ensure_visible, get_db, require_role
+from .letters import _get_visible
+
+router = APIRouter(prefix="/api", tags=["assist"])
+
+
+@router.post("/letters/{letter_id}/advice")
+def advice(letter_id: int, p: Principal = Depends(current_principal),
+           db: Session = Depends(get_db, scope="function")):
+    l = _get_visible(db, p, letter_id)
+    if l.state != "ready" or l.erased_at:
+        raise HTTPException(409, "यह पत्र अभी तैयार नहीं है · This letter isn't ready")
+    if not features.enabled(db, l.unit_id, "assistant"):
+        raise HTTPException(403, "यह सुविधा बंद है · This is switched off")
+    unit_id, review = l.unit_id, l.needs_review
+    db.commit()   # don't hold a database connection while the model thinks
+    tools = agent.tools_for(letter_id, unit_id)
+    model = llm.get()
+    result = agent.run(model, tools) if model and usage.take(unit_id, "assist") else None
+    steps, used = result or (agent.by_rules(tools, review), [])
+    apply_tenant_scope(db, p.unit_ids)
+    return {"steps": steps, "ai": result is not None, "looked_at": used}
+
+
+# ---------------------------------------------------------------- rules
+@router.get("/rules")
+def list_docs(p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
+    return [{"id": d.id, "title": d.title, "at": d.at} for d in db.scalars(
+        select(m.RuleDoc).where(m.RuleDoc.unit_id.in_(p.unit_ids)).order_by(m.RuleDoc.id.desc()))]
+
+
+@router.post("/rules", status_code=201)
+def add_doc(title: str = Form(..., min_length=2, max_length=200), text: str | None = Form(None),
+            file: UploadFile | None = File(None),
+            p: Principal = Depends(require_role("admin", "sdo")), db: Session = Depends(get_db, scope="function")):
+    unit_id = p.user.unit_id
+    ensure_visible(p, unit_id)
+    try:
+        if file is not None and file.filename:
+            raw = file.file.read(rules.MAX_BYTES + 1)
+            if len(raw) > rules.MAX_BYTES:
+                raise HTTPException(413, "फ़ाइल 10 MB से बड़ी है · File is larger than 10 MB")
+            pages = rules.pages_from_file(file.filename, raw)
+        elif text and text.strip():
+            pages = [text[:500_000]]
+        else:
+            raise rules.Unreadable("फ़ाइल चुनें या पाठ चिपकाएँ · Choose a file or paste the text")
+        doc = rules.add(db, unit_id, p.user.id, title.strip(), pages)
+    except rules.Unreadable as e:
+        raise HTTPException(422, str(e))
+    audit(db, "rules.added", unit_id=unit_id, user_id=p.user.id, target=str(doc.id))
+    return {"id": doc.id, "title": doc.title}
+
+
+@router.post("/rules/{doc_id}/remove")
+def remove_doc(doc_id: int, p: Principal = Depends(require_role("admin", "sdo")),
+               db: Session = Depends(get_db, scope="function")):
+    doc = db.get(m.RuleDoc, doc_id)
+    if not doc:
+        raise HTTPException(404, "Not found")
+    ensure_visible(p, doc.unit_id)
+    db.execute(delete(m.RuleChunk).where(m.RuleChunk.doc_id == doc.id))
+    db.delete(doc)
+    audit(db, "rules.removed", unit_id=doc.unit_id, user_id=p.user.id, target=str(doc_id))
+    return {"ok": True}
+
+
+class AskIn(BaseModel):
+    question: str = Field(min_length=3, max_length=500)
+
+
+@router.post("/rules/ask")
+def ask(body: AskIn, p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
+    passages = rules.search(db, p.unit_ids, body.question)
+    unit_id = p.user.unit_id
+    db.commit()
+    text = None
+    model = llm.get()
+    if passages and model and usage.take(unit_id, "assist"):
+        text = rules.answer(model, body.question, passages)
+    apply_tenant_scope(db, p.unit_ids)
+    return {"answer": text, "passages": passages}

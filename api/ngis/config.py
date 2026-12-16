@@ -52,10 +52,16 @@ class Settings:
     pairing_minutes: int = int(os.environ.get("NGIS_PAIRING_MINUTES", "15"))
     gemini_api_key: str = os.environ.get("GEMINI_API_KEY", "")
     gemini_model: str = os.environ.get("NGIS_GEMINI_MODEL", "gemini-2.5-flash")
+    # Short text jobs (drafts, advice, rules answers) can use a cheaper model.
+    gemini_text_model: str = os.environ.get("NGIS_GEMINI_TEXT_MODEL", os.environ.get("NGIS_GEMINI_MODEL", "gemini-2.5-flash"))
+    # A model on your own machine, e.g. http://localhost:11434. Used instead of Gemini for text jobs.
+    ollama_url: str = os.environ.get("NGIS_OLLAMA_URL", "")
+    ollama_model: str = os.environ.get("NGIS_OLLAMA_MODEL", "qwen2.5:7b")
     # Paid AI calls allowed per office per day. 0 switches that kind off.
     ai_daily_reads: int = int(os.environ.get("NGIS_AI_DAILY_READS", "300"))
     ai_daily_translations: int = int(os.environ.get("NGIS_AI_DAILY_TRANSLATIONS", "100"))
     ai_daily_drafts: int = int(os.environ.get("NGIS_AI_DAILY_DRAFTS", "100"))
+    ai_daily_assists: int = int(os.environ.get("NGIS_AI_DAILY_ASSISTS", "200"))
     # Run the OCR worker inside the API process (handy locally). In prod run
     # `python -m ngis.worker` as its own process(es) and set this to 0.
     inline_worker: bool = _bool("NGIS_INLINE_WORKER", True)

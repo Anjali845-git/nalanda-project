@@ -10,11 +10,8 @@ it: they are masked before the model sees the letter and again in its answer.
 from __future__ import annotations
 
 import logging
-from typing import Protocol
-
 from . import models as m
-from . import pii, usage
-from .config import settings
+from . import llm, pii, usage
 
 log = logging.getLogger("ngis")
 
@@ -37,35 +34,9 @@ PURPOSE = {
 }
 
 
-class Writer(Protocol):
-    def write(self, prompt: str) -> str: ...
-
-
-class GeminiWriter:
-    def __init__(self, api_key: str, model: str):
-        from google import genai
-        from google.genai import types
-        self.client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=20_000))
-        self.model = model
-
-    def write(self, prompt: str) -> str:
-        return self.client.models.generate_content(model=self.model, contents=prompt).text or ""
-
-
-_writer: Writer | None = None
-
-
-def set_writer(w: Writer | None) -> None:
+def set_writer(w: llm.Model | None) -> None:
     """Tests swap in a fake."""
-    global _writer
-    _writer = w
-
-
-def _get() -> Writer | None:
-    global _writer
-    if _writer is None and settings.gemini_api_key:
-        _writer = GeminiWriter(settings.gemini_api_key, settings.gemini_model)
-    return _writer
+    llm.set_model(w)
 
 
 def template(l: m.Letter, kind: str, lang: str) -> str:
@@ -86,7 +57,7 @@ def template(l: m.Letter, kind: str, lang: str) -> str:
 def draft(fields: dict, kind: str, lang: str) -> str | None:
     """→ AI-written body, or None (no key / failure): the caller uses the template.
     Takes plain values, so no database connection is held while waiting."""
-    w = _get()
+    w = llm.get()
     if not w or not fields["text"] or not usage.take(fields["unit_id"], "draft"):
         return None
     names = [fields["name"] or ""]

@@ -122,7 +122,7 @@ def test_erasure_wipes_the_reply_note():
 # ------------------------------------------------------------ daily AI limits
 def _limits(monkeypatch, **kw):
     from ngis import usage
-    monkeypatch.setattr(usage, "limits", lambda: {"read": 5, "translate": 5, "draft": 5, **kw})
+    monkeypatch.setattr(usage, "limits", lambda: {"read": 5, "translate": 5, "draft": 5, "assist": 5, **kw})
 
 
 def test_drafts_fall_back_to_the_template_at_the_limit(monkeypatch):
@@ -238,3 +238,114 @@ def test_cannot_file_another_offices_photo():
     c = login("clerk.hilsa")
     i = _photo(c)
     assert login("sdo.rajgir").post(f"/api/letters/{i}/file", json={"category": "Roads / Sadak"}).status_code == 404
+
+
+# ------------------------------------------------------------ the agent
+class Script:
+    """A model that says these things in order, and remembers what it was asked."""
+    def __init__(self, *replies):
+        self.replies, self.prompts = list(replies), []
+
+    def write(self, prompt):
+        self.prompts.append(prompt)
+        return self.replies.pop(0)
+
+
+def test_advice_without_a_model():
+    c = login("clerk.hilsa")
+    r = c.post(f"/api/letters/{typed(c, HINDI)['id']}/advice").json()
+    assert r["ai"] is False and any("अधिकारी" in s for s in r["steps"])
+
+
+def test_agent_uses_tools_then_answers_without_seeing_personal_details():
+    from ngis import llm
+    s = Script('{"tool": "officer", "input": ""}', '{"tool": "replies"}', '{"steps": ["अधिकारी जोड़ें।"]}')
+    llm.set_model(s)
+    c = login("clerk.hilsa")
+    r = c.post(f"/api/letters/{typed(c, HINDI)['id']}/advice").json()
+    assert r == {"steps": ["अधिकारी जोड़ें।"], "ai": True, "looked_at": ["case_facts", "officer", "replies"]}
+    assert all("9876543210" not in p and "गीता" not in p for p in s.prompts)
+    assert '"added": false' in s.prompts[1]
+
+
+def test_agent_that_misbehaves_falls_back_to_rules():
+    from ngis import llm
+    c = login("clerk.hilsa")
+    url = f"/api/letters/{typed(c, HINDI)['id']}/advice"
+    for replies in (["not json"], ['{"tool": "delete_everything"}'], ['{"tool": "officer"}'] * 5):
+        llm.set_model(Script(*replies))
+        assert c.post(url).json()["ai"] is False
+
+
+def test_advice_is_private_to_the_office():
+    c = login("clerk.hilsa")
+    i = typed(c, HINDI)["id"]
+    assert login("sdo.rajgir").post(f"/api/letters/{i}/advice").status_code == 404
+
+
+# ------------------------------------------------------------ rules (RAG)
+RULE = "चापाकल मरम्मत: खराब हैंडपंप की शिकायत मिलने पर कनीय अभियंता तीन दिन में निरीक्षण करेंगे।"
+
+
+def _add_rule(c, **kw):
+    return c.post("/api/rules", data={"title": "नमूना परिपत्र", "text": RULE}, **kw)
+
+
+def test_rules_search_without_a_model():
+    c = login("sdo.hilsa")
+    assert _add_rule(c).status_code == 201
+    r = c.post("/api/rules/ask", json={"question": "हैंडपंप खराब हो तो क्या करें"}).json()
+    assert r["answer"] is None and "तीन दिन" in r["passages"][0]["text"]
+
+
+def test_rules_answer_is_grounded_in_retrieved_passages():
+    from ngis import llm
+    s = Script("तीन दिन में निरीक्षण [1]")
+    llm.set_model(s)
+    c = login("sdo.hilsa")
+    _add_rule(c)
+    r = c.post("/api/rules/ask", json={"question": "हैंडपंप कब तक देखेंगे"}).json()
+    assert r["answer"].endswith("[1]") and "कनीय अभियंता" in s.prompts[0]
+
+
+def test_no_passage_means_no_model_call():
+    from ngis import llm
+    s = Script()
+    llm.set_model(s)
+    c = login("sdo.hilsa")
+    r = c.post("/api/rules/ask", json={"question": "हैंडपंप कब तक देखेंगे"}).json()
+    assert r == {"answer": None, "passages": []} and s.prompts == []
+
+
+def test_rules_stay_in_their_office_and_clerks_cannot_add_them():
+    c = login("sdo.hilsa")
+    doc = _add_rule(c).json()
+    o = login("sdo.rajgir")
+    assert o.get("/api/rules").json() == []
+    assert o.post("/api/rules/ask", json={"question": "हैंडपंप खराब"}).json()["passages"] == []
+    assert o.post(f"/api/rules/{doc['id']}/remove").status_code == 404
+    assert _add_rule(login("clerk.hilsa")).status_code == 403
+    assert c.post(f"/api/rules/{doc['id']}/remove").status_code == 200
+    assert c.get("/api/rules").json() == []
+
+
+def test_rules_reject_unreadable_files():
+    c = login("sdo.hilsa")
+    for name, raw in (("a.exe", b"MZ"), ("a.pdf", b"%PDF-broken"), ("a.txt", b"\xff\xfe\xff")):
+        r = c.post("/api/rules", data={"title": "test"}, files={"file": (name, raw)})
+        assert r.status_code == 422, name
+
+
+# ------------------------------------------------------------ local model
+def test_ollama_provider_speaks_its_api(monkeypatch):
+    import httpx
+
+    from ngis import llm
+    seen = {}
+
+    def post(url, **kw):
+        seen.update(url=url, **kw["json"])
+        return httpx.Response(200, json={"response": "नमस्ते"}, request=httpx.Request("POST", url))
+    monkeypatch.setattr(httpx, "post", post)
+    assert llm.Ollama("http://localhost:11434/", "qwen2.5:7b").write("hi") == "नमस्ते"
+    assert seen == {"url": "http://localhost:11434/api/generate", "model": "qwen2.5:7b", "prompt": "hi", "stream": False}
