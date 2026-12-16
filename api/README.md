@@ -77,6 +77,12 @@ existing table's columns needs a manual `ALTER TABLE`.
 
 **Free test site, step by step: [ONLINE.md](ONLINE.md).**
 
+## MCP server
+
+`api/ngis_mcp.py` lets an MCP client (Claude Desktop, Claude Code, …) ask what is
+due, late or waiting for an officer's reply. Read-only; returns case numbers,
+categories and dates only. Setup is in the file's first lines.
+
 ## Production settings (env vars)
 
 | Var | Meaning |

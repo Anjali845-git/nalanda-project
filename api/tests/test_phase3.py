@@ -169,3 +169,16 @@ def test_photo_waits_to_be_typed_at_the_limit(monkeypatch):
     assert worker.run_once()
     l = c.get(f"/api/letters/{r.json()['id']}").json()
     assert fake.calls == 0 and l["state"] == "needs_text" and l["has_image"]
+
+
+# ------------------------------------------------------------ MCP server
+def test_mcp_output_carries_no_personal_data():
+    import ngis_mcp
+    c = login("clerk.hilsa")
+    typed(c, HINDI)
+    rows = c.get("/api/letters?view=open").json()
+    assert rows
+    for row in rows:
+        out = ngis_mcp.safe({**row, "complainant_phone": "9876543210", "transcription": HINDI, "new_field": "x"})
+        assert out["case_no"] and set(out) <= set(ngis_mcp.SAFE)
+        assert "गीता" not in str(out) and "बेलदारी" not in str(out) and "9876543210" not in str(out)
