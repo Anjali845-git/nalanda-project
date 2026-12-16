@@ -16,7 +16,7 @@ from datetime import datetime, time as clock, timedelta
 from sqlalchemy import select, update
 
 from . import models as m
-from . import reminders, usage
+from . import embeddings, reminders, usage
 from .database import init_db, session_scope
 from .letters import apply_text, mark, run_retention
 from .ocr import OcrUnavailable, RetryableOcrError, get_engine
@@ -152,7 +152,7 @@ def run_once() -> bool:
 
 def run_forever(stop: threading.Event | None = None, idle_sleep: float = 1.0) -> None:
     stop = stop or threading.Event()
-    last_retention = 0.0
+    last_retention = last_index = 0.0
     log.info("worker %s started", WORKER_ID)
     while not stop.is_set():
         try:
@@ -164,6 +164,9 @@ def run_forever(stop: threading.Event | None = None, idle_sleep: float = 1.0) ->
                 reminders.prepare()
                 last_retention = time.monotonic()
             if not run_once():
+                if time.monotonic() - last_index > 60:
+                    embeddings.index_pending()
+                    last_index = time.monotonic()
                 stop.wait(idle_sleep)
         except Exception:  # keep the loop alive no matter what
             log.exception("worker loop error")

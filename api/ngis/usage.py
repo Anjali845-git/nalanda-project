@@ -17,7 +17,8 @@ from .database import is_postgres, session_scope
 
 def limits() -> dict[str, int]:
     return {"read": settings.ai_daily_reads, "translate": settings.ai_daily_translations,
-            "draft": settings.ai_daily_drafts, "assist": settings.ai_daily_assists}
+            "draft": settings.ai_daily_drafts, "assist": settings.ai_daily_assists,
+            "search": settings.ai_daily_searches}
 
 
 def take(unit_id: int, kind: str) -> bool:

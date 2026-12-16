@@ -85,6 +85,7 @@ def erase_personal_data(db: Session, letter: m.Letter) -> None:
                .values(old_value=None, new_value=None))
     db.execute(delete(m.Translation).where(m.Translation.letter_id == letter.id))
     db.execute(update(m.Followup).where(m.Followup.letter_id == letter.id).values(note=None))
+    db.execute(delete(m.LetterVector).where(m.LetterVector.letter_id == letter.id))
     db.execute(delete(m.DraftExample).where(m.DraftExample.letter_id == letter.id))
     db.execute(delete(m.Reminder).where(m.Reminder.letter_id == letter.id))
     db.execute(update(m.Escalation).where(m.Escalation.letter_id == letter.id).values(reason=None))

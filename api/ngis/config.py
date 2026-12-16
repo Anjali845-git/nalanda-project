@@ -68,6 +68,9 @@ class Settings:
     # A model on your own machine, e.g. http://localhost:11434. Used instead of Gemini for text jobs.
     ollama_url: str = os.environ.get("NGIS_OLLAMA_URL", "")
     ollama_model: str = os.environ.get("NGIS_OLLAMA_MODEL", "qwen2.5:7b")
+    gemini_embed_model: str = os.environ.get("NGIS_GEMINI_EMBED_MODEL", "gemini-embedding-001")
+    ollama_embed_model: str = os.environ.get("NGIS_OLLAMA_EMBED_MODEL", "bge-m3")
+    ai_daily_searches: int = int(os.environ.get("NGIS_AI_DAILY_SEARCHES", "500"))
     # Paid AI calls allowed per office per day. 0 switches that kind off.
     ai_daily_reads: int = int(os.environ.get("NGIS_AI_DAILY_READS", "300"))
     ai_daily_translations: int = int(os.environ.get("NGIS_AI_DAILY_TRANSLATIONS", "100"))

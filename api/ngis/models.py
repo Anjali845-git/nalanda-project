@@ -387,3 +387,14 @@ class Reminder(Base):
     subject: Mapped[str] = mapped_column(String(200))
     body: Mapped[str] = mapped_column(Text)
     ai: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class LetterVector(Base):
+    """A letter's embedding, for search by meaning. Derived from personal text,
+    so it is erased with the letter."""
+    __tablename__ = "letter_vectors"
+    letter_id: Mapped[int] = mapped_column(ForeignKey("letters.id"), primary_key=True)
+    unit_id: Mapped[int] = mapped_column(ForeignKey("units.id"), index=True)
+    model: Mapped[str] = mapped_column(String(80))
+    source_hash: Mapped[str] = mapped_column(String(64))
+    vector: Mapped[list] = mapped_column(JSON)

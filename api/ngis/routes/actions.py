@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import features, learn, translate, usage
+from .. import embeddings, features, learn, translate, usage
 from .. import models as m
 from ..database import apply_tenant_scope
 from ..deps import Principal, audit, current_principal, emit, ensure_visible, get_db, require_role
@@ -289,8 +289,14 @@ def search(q: str = Query(min_length=2, max_length=200), p: Principal = Depends(
     # list burnt transformers just because both are broken.
     floor = max(SEARCH_AT, hits[0][1] * 0.5) if hits else 0
     best = [i for i, s in hits if s >= floor][:30]
+    unit_id = p.user.unit_id
+    db.commit()   # don't hold a database connection while the query is embedded
+    qv = embeddings.query_vector(unit_id, q)
+    apply_tenant_scope(db, p.unit_ids)
+    if qv:   # meaning first, then whatever the word match found besides
+        best = list(dict.fromkeys([*embeddings.nearest(db, p.unit_ids, qv), *best]))[:30]
     rows = {x.id: x for x in db.scalars(select(m.Letter).where(m.Letter.id.in_(best)))}
-    return [letter_out(rows[i]) for i in best]
+    return [letter_out(rows[i]) for i in best if i in rows]
 
 
 @router.get("/accuracy")

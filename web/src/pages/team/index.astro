@@ -149,7 +149,7 @@ import Base from "../../layouts/Base.astro";
 
     async function loadUsage() {
       const u = await api<Record<string, { used: number; limit: number }>>("/api/ai-usage");
-      const name: Record<string, string> = { read: "📷 फ़ोटो पढ़े", translate: "🌐 अनुवाद", draft: "✍ ईमेल लिखे", assist: "💡 सुझाव और जवाब" };
+      const name: Record<string, string> = { read: "📷 फ़ोटो पढ़े", translate: "🌐 अनुवाद", draft: "✍ ईमेल लिखे", assist: "💡 सुझाव और जवाब", search: "🔍 AI खोज" };
       $("ai-usage").textContent = "आज AI · AI today: " + Object.entries(u).map(([k, v]) => `${name[k]} ${v.used}/${v.limit}`).join("  ·  ");
     }
 

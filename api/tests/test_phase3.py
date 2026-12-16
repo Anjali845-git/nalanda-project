@@ -122,7 +122,7 @@ def test_erasure_wipes_the_reply_note():
 # ------------------------------------------------------------ daily AI limits
 def _limits(monkeypatch, **kw):
     from ngis import usage
-    monkeypatch.setattr(usage, "limits", lambda: {"read": 5, "translate": 5, "draft": 5, "assist": 5, **kw})
+    monkeypatch.setattr(usage, "limits", lambda: {"read": 5, "translate": 5, "draft": 5, "assist": 5, "search": 5, **kw})
 
 
 def test_drafts_fall_back_to_the_template_at_the_limit(monkeypatch):

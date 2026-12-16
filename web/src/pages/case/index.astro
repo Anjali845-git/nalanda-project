@@ -54,6 +54,7 @@ import Base from "../../layouts/Base.astro";
           <input class="field flex-1" maxlength="80" placeholder="जैसे: बाढ़ राहत" aria-label="New department name" />
           <button class="btn-quiet">भेजें</button>
         </form>
+        ${L.transcription ? `<button type="button" data-idea class="btn-quiet mt-2 !min-h-10 !px-3 text-[15px]">✨ AI से नाम पूछें · Ask AI for a name</button>` : ""}
         <p class="mt-2 text-[15px] text-ink-mute">SDO के “हाँ” कहते ही यह सूची में आ जाएगा।</p>
       </details>`;
     }
@@ -143,6 +144,15 @@ import Base from "../../layouts/Base.astro";
         if (name.length < 2) return;
         try { await api("/api/category-suggestions", { method: "POST", json: { name, letter_id: id } }); f.reset(); toast("✓ SDO को सुझाव भेजा · Suggested"); }
         catch (err: any) { toast(err.message, "err"); }
+      }));
+      root.querySelectorAll<HTMLButtonElement>("[data-idea]").forEach((b) => b.addEventListener("click", async () => {
+        b.disabled = true;
+        try {
+          const r = await api<{ name: string | null }>(`/api/letters/${id}/department-idea`, { method: "POST" });
+          if (r.name) { b.parentElement!.querySelector<HTMLInputElement>("[data-suggest] input")!.value = r.name; toast("देख लें, ठीक लगे तो “भेजें” दबाएँ"); }
+          else toast("AI को कोई नया नाम नहीं सूझा · No new name to suggest");
+        } catch (err: any) { toast(err.message, "err"); }
+        b.disabled = false;
       }));
       document.getElementById("esc-form")?.addEventListener("submit", async (e) => {
         e.preventDefault();

@@ -58,6 +58,8 @@ Tests: `cd api && .venv/bin/python -m pytest -q`
 | Reminders | The worker prepares a reminder draft when a reply is overdue. A person reads and sends it. Emails a person has sent are kept (masked) as tone examples for later AI drafts. |
 | Sending mail | Off until `NGIS_SMTP_HOST`, `NGIS_SMTP_FROM` (and usually `NGIS_SMTP_USER`, `NGIS_SMTP_PASSWORD`) are set. SDO and admin only. Not tested against a real mail server yet. |
 | AI in India | Set `NGIS_VERTEX_PROJECT` to use Vertex AI in `asia-south1` instead of an API key. `NGIS_GEMINI_STRONG_MODEL` gives hard handwriting a second try. Neither tested against Google yet. |
+| Embedding search | With Gemini or Ollama configured, the worker embeds letters (masked) and search matches by meaning, on top of the word matching. Daily limit `NGIS_AI_DAILY_SEARCHES` (500). Tested with a stand-in; the match threshold is untuned. |
+| Department ideas | "Ask AI for a name" proposes a new department for a letter that fits none. A person sends it on and the SDO approves. |
 | Switches | Per-office features in `ngis/features.py`. Voice typing is off by default: in Chrome the audio goes to Google. |
 
 ### Server processes
