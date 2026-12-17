@@ -70,8 +70,9 @@ const WORDS: Record<string, string> = {
   "शिकायतें कहाँ से आ रही हैं, किस विभाग को जा रही हैं, और हर महीने कितनी निपटीं।": "Where letters come from, which department they go to, and how many are resolved each month.",
   "हर श्रेणी की केंद्रीय और बिहार की योजनाएँ, किसे लिखना है, और मामला ऊपर कैसे जाएगा।": "Central and Bihar schemes for each category, who to write to, and how a case escalates.",
   "किसी प्रखंड पर क्लिक करें — उसके मामले नीचे दिखेंगे।": "Click a block to see its cases below.",
-  "बिहार सरकार": "Government of Bihar", "प्रबंधन · Manage": "Manage", "आज का सार · Today's Brief": "Today's Brief", "शिकायत रजिस्टर · Complaints": "Complaints",
-  "पत्र जोड़ें · Field Capture": "Field Capture", "योजनाएँ · Scheme Intelligence": "Scheme Intelligence", "मेनू · Menu": "Menu", "मूल डेमो · Original demo": "Original demo", "रजिस्टर · Cases": "Cases", "योजनाएँ · Schemes": "Schemes", "आज का सार · Brief": "Brief",
+  "बिहार सरकार": "Government of Bihar", "शिकायत रजिस्टर": "Complaint Register", "रजिस्टर · Register": "Register", "हर दर्ज शिकायत · खोलें और विवरण व पत्र देखें।": "Every registered complaint. Open one for its details and letter.",
+  "सिस्टम विवरण · System brief —": "System brief —", "प्रबंधन · Manage": "Manage", "आज का सार · Today's Brief": "Today's Brief", "शिकायत रजिस्टर · Complaints": "Complaints",
+  "पत्र जोड़ें · Field Capture": "Field Capture", "योजनाएँ · Scheme Intelligence": "Scheme Intelligence", "मेनू · Menu": "Menu", "रजिस्टर · Cases": "Cases", "योजनाएँ · Schemes": "Schemes", "आज का सार · Brief": "Brief",
   "OCR इंजन · OCR Engine": "OCR Engine", "OCR सक्रिय · reading photos": "OCR active · reading photos", "OCR निष्क्रिय · not connected": "OCR off · not connected",
   "स्वागत है": "Welcome", "हर पत्र, एक आवाज़": "", "प्रवेश करें · Sign in": "Sign in",
   "टीम": "Team", "कुल पत्र": "", "विभाग चुनना बाकी": "", "AI की कतार में": "", "AI से नहीं पढ़े गए": "", "माँगें": "", "गड़बड़ियाँ": "", "रफ़्तार": "", "मिनट से चालू": "",
@@ -109,6 +110,7 @@ const WORDS: Record<string, string> = {
 // Strings with a number or a date in the middle.
 const PATTERNS: [RegExp, string][] = [
   [/(\d+) पत्र आपकी मदद चाहते हैं · need a quick check/g, "$1 letters need a quick check"],
+  [/कुल (\d+) शिकायतें · आज (\d+) प्राप्त · सर्वाधिक:/g, "$1 complaints · $2 received today · most:"], [/· प्रमुख श्रेणी:/g, "· top category:"], [/· (\d+) अत्यावश्यक · निराकरण दर/g, "· $1 high priority · resolution rate"],
   [/(\d+) दिन बाकी/g, "$1 days left"], [/(\d+) दिन का लक्ष्य/g, "$1-day target"],
   [/(\d+) देर से/g, "$1 late"], [/(\d+) जल्द/g, "$1 due soon"],
   [/भेजा (.+), जवाब (.+) तक/g, "sent $1, reply due $2"],

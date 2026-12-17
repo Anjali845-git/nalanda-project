@@ -60,6 +60,7 @@ export const esc = (s: unknown) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 // Category names are "English / Hindi-in-Latin"; show the Hindi word big.
+export const CATEGORIES = ["Water / Jal", "Roads / Sadak", "Ration / PDS", "Land / Bhumi", "Health / Swasthya", "Electricity / Bijli", "Education / Shiksha", "MGNREGA / Rozgar", "Pension / Samajik Suraksha", "Other / Anya"];
 const HI: Record<string, string> = {
   "Water / Jal": "पानी", "Roads / Sadak": "सड़क", "Ration / PDS": "राशन", "Land / Bhumi": "ज़मीन",
   "Health / Swasthya": "स्वास्थ्य", "Electricity / Bijli": "बिजली", "Education / Shiksha": "शिक्षा",

@@ -215,3 +215,9 @@ body.sb-lock { overflow: hidden; }
 @media (max-width: 480px) { #user-name { display: none; } header .font-serif.text-2xl { font-size: 1.35rem; } header .gap-4 { gap: .5rem; } }
 @media (min-width: 1024px) and (max-height: 900px) { .sb-link { padding: 8px 12px; } .sb-nav { gap: 4px; } .sb-brand { padding-top: 12px; } }
 .sidebar { scrollbar-width: thin; }
+
+/* the original demo's register table */
+.reg { border-collapse: separate; border-spacing: 0; }
+.reg th { text-align: left; font-size: 11.5px; letter-spacing: .12em; text-transform: uppercase; color: rgb(51 33 15 / .6); padding: 8px 12px; border-bottom: 2px solid rgb(51 33 15 / .2); white-space: nowrap; }
+.reg td { padding: 11px 12px; border-bottom: 1px solid rgb(51 33 15 / .1); white-space: nowrap; }
+.reg tbody tr[data-href] { cursor: pointer; transition: background .2s; } .reg tbody tr[data-href]:hover { background: rgb(195 83 45 / .08); }

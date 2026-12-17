@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
 from pydantic import BaseModel, Field
@@ -159,13 +159,30 @@ def summary(p: Principal = Depends(current_principal), db: Session = Depends(get
         "reading": db.scalar(base.where(m.Letter.state.in_(("queued", "reading")))),
         "resolved_30d": db.scalar(base.where(m.Letter.status == "Resolved",
                                              m.Letter.resolved_at >= m.utcnow() - timedelta(days=30))),
+        # the original demo's Today's Brief figures
+        "total": db.scalar(base.where(m.Letter.state == "ready")),
+        "high": db.scalar(base.where(m.Letter.state == "ready", m.Letter.priority == "High")),
+        "pending": db.scalar(base.where(m.Letter.state == "ready", m.Letter.status == "Open")),
+        "resolved_all": db.scalar(base.where(m.Letter.state == "ready", m.Letter.status == "Resolved")),
+        "top_block": _top(db, p, m.Letter.block), "top_category": _top(db, p, m.Letter.category),
     }
+
+
+def _top(db: Session, p: Principal, col):
+    row = db.execute(select(col, func.count()).where(m.Letter.unit_id.in_(p.unit_ids), m.Letter.state == "ready", col.is_not(None))
+                     .group_by(col).order_by(func.count().desc()).limit(1)).first()
+    return row[0] if row else None
 
 
 @router.get("/letters")
 def list_letters(view: str = Query("today", pattern="^(today|open|overdue|needs_you|recent|resolved|all)$"),
                  q: str | None = Query(None, max_length=100),
                  category: str | None = None,
+                 priority: str | None = Query(None, pattern="^(High|Medium|Low)$"),
+                 block: str | None = Query(None, max_length=60),
+                 status: str | None = Query(None, pattern="^(Open|In Progress|Resolved)$"),
+                 date_from: date | None = None, date_to: date | None = None,
+                 sort: str | None = Query(None, pattern="^oldest$"),
                  limit: int = Query(50, ge=1, le=200), before_id: int | None = None,
                  p: Principal = Depends(current_principal), db: Session = Depends(get_db, scope="function")):
     today = m.ist_date()
@@ -184,14 +201,26 @@ def list_letters(view: str = Query("today", pattern="^(today|open|overdue|needs_
         stmt = stmt.where(m.Letter.status == "Resolved")
     if category:
         stmt = stmt.where(m.Letter.category == category)
+    if priority:
+        stmt = stmt.where(m.Letter.priority == priority)
+    if block:
+        stmt = stmt.where(m.Letter.block == block)
+    if status:
+        stmt = stmt.where(m.Letter.status == status)
+    if date_from:
+        stmt = stmt.where(m.Letter.received_at >= datetime.combine(date_from, datetime.min.time()) - m.IST)
+    if date_to:
+        stmt = stmt.where(m.Letter.received_at < datetime.combine(date_to + timedelta(days=1), datetime.min.time()) - m.IST)
     if q:
         like = f"%{q.strip()}%"
         stmt = stmt.where(or_(m.Letter.case_no.ilike(like), m.Letter.transcription.ilike(like),
                               m.Letter.complainant_name.ilike(like), m.Letter.village.ilike(like),
                               m.Letter.block.ilike(like), m.Letter.summary_en.ilike(like)))
     if before_id:
-        stmt = stmt.where(m.Letter.id < before_id)
-    if view in ("today", "open", "overdue"):
+        stmt = stmt.where(m.Letter.id > before_id if sort == "oldest" else m.Letter.id < before_id)
+    if sort == "oldest":     # the original demo's "oldest unresolved first"
+        stmt = stmt.order_by(m.Letter.received_at.asc(), m.Letter.id.asc())
+    elif view in ("today", "open", "overdue"):
         high_first = case((m.Letter.priority == "High", 0), else_=1)
         stmt = stmt.order_by(m.Letter.due_on.asc(), high_first, m.Letter.id.desc())
     else:

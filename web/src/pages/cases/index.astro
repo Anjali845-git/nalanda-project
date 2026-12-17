@@ -1,17 +1,28 @@
 ---
 import Base from "../../layouts/Base.astro";
+import Hero from "../../components/Hero.astro";
 const TABS = [
   ["today", "आज", "Today"], ["open", "सभी खुले", "Open"], ["overdue", "देर से", "Late"],
   ["needs_you", "जाँच चाहिए", "Check"], ["resolved", "निपटाए", "Resolved"], ["all", "सब", "All"],
 ];
 ---
 <Base title="सभी मामले">
-  <h1 class="font-serif text-4xl">सभी मामले <span class="text-ink-mute">· All cases</span></h1>
+  <Hero hi="शिकायत रजिस्टर" en="Complaint Register" kicker="रजिस्टर · Register" sub="हर दर्ज शिकायत · खोलें और विवरण व पत्र देखें।" image="nalanda_ruins" />
 
   <form id="search" class="mt-5" role="search">
     <label for="q" class="sr-only">Search</label>
     <input id="q" type="search" class="field text-lg" placeholder="🔍 नाम, गाँव, केस नंबर या समस्या लिखें…" />
   </form>
+
+  <!-- the original demo's filters -->
+  <section id="filters" class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6" aria-label="Filters">
+    <select id="f-priority" class="field !min-h-11 text-[15px]"><option value="">प्राथमिकता · Priority</option><option>High</option><option>Medium</option><option>Low</option></select>
+    <select id="f-block" class="field !min-h-11 text-[15px]"><option value="">प्रखंड · Block</option></select>
+    <select id="f-category" class="field !min-h-11 text-[15px]"><option value="">श्रेणी · Category</option></select>
+    <select id="f-status" class="field !min-h-11 text-[15px]"><option value="">स्थिति · Status</option><option>Open</option><option>In Progress</option><option>Resolved</option></select>
+    <input id="f-from" type="date" class="field !min-h-11 text-[15px]" aria-label="From" />
+    <input id="f-to" type="date" class="field !min-h-11 text-[15px]" aria-label="To" />
+  </section>
 
   <nav class="mt-4 flex gap-2 overflow-x-auto pb-1" aria-label="Views">
     {TABS.map(([v, hi, en]) => (
@@ -27,7 +38,7 @@ const TABS = [
   </section>
 
   <script>
-    import { api, toast, type Letter } from "../../lib/api";
+    import { api, CATEGORIES, catHi, toast, type Letter } from "../../lib/api";
     import { emptyState, letterRow } from "../../lib/render";
 
     const params = new URLSearchParams(location.search);
@@ -44,8 +55,17 @@ const TABS = [
         b.setAttribute("aria-pressed", String(b.dataset.view === view)));
     }
 
+    const F = ["priority", "block", "category", "status", "from", "to"].map((k) => document.getElementById("f-" + k) as HTMLSelectElement);
+    const [fp, fb, fc, fs, ff, ft] = F;
+    for (const c of CATEGORIES) fc.add(new Option(catHi(c) + " · " + c.split("/")[0].trim(), c));
+    const HILSA = ["Hilsa", "Chandi", "Ekangarsarai", "Islampur", "Karai Parsurai", "Parbalpur", "Tharthari"];
+    for (const b of HILSA) fb.add(new Option(b, b));
+    F.forEach((el) => { const v = params.get(el.id.slice(2)); if (v) el.value = v; el.addEventListener("change", () => load()); });
+
     async function load(append = false) {
-      const u = new URLSearchParams({ view: q ? "all" : view, limit: "40" });
+      const u = new URLSearchParams({ view: q ? "all" : F.some((e) => e.value) && view === "open" ? "all" : view, limit: "40" });
+      if (fp.value) u.set("priority", fp.value); if (fb.value) u.set("block", fb.value); if (fc.value) u.set("category", fc.value);
+      if (fs.value) u.set("status", fs.value); if (ff.value) u.set("date_from", ff.value); if (ft.value) u.set("date_to", ft.value);
       if (q) u.set("q", q);
       if (append && lastId) u.set("before_id", String(lastId));
       try {

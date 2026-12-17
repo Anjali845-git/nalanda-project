@@ -387,3 +387,16 @@ def test_analytics_counts_by_block():
     body = login("sdo.hilsa").get("/api/analytics").json()
     assert [b["block"] for b in body["blocks"]] == geo.HILSA_BLOCKS
     assert len(body["months"]) == 6 and "flow" in body and "unplaced" in body
+
+
+def test_original_demo_filters_and_brief():
+    """The old demo's Today's Brief figures and Complaint Register filters."""
+    client = login("sdo.hilsa")
+    s = client.get("/api/summary").json()
+    assert {"total", "high", "pending", "resolved_all", "top_block", "top_category"} <= s.keys()
+    allrows = client.get("/api/letters?view=all&limit=200").json()
+    high = client.get("/api/letters?view=all&priority=High&limit=200").json()
+    assert {r["priority"] for r in high} <= {"High"} and len(high) == sum(r["priority"] == "High" for r in allrows)
+    oldest = client.get("/api/letters?view=open&sort=oldest&limit=5").json()
+    assert [r["received_at"] for r in oldest] == sorted(r["received_at"] for r in oldest)
+    assert client.get("/api/letters?view=all&date_from=2999-01-01").json() == []

@@ -10,6 +10,15 @@ import Hero from "../components/Hero.astro";
     <h1 class="mt-1 font-serif text-4xl leading-tight sm:text-5xl">नमस्ते<span id="hello-name"></span> 🙏</h1>
   </section>
 
+  <!-- The original demo's Today's Brief: system brief, four figures, oldest unresolved -->
+  <p id="brief" class="mt-5 rounded-xl border border-hair bg-paper-2/60 px-5 py-3 text-[15px] leading-relaxed"></p>
+  <section class="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Brief">
+    <div class="card relative overflow-hidden p-4"><span class="absolute inset-y-0 left-0 w-1 bg-indigo"></span><div class="label">कुल शिकायतें · Total</div><div class="mt-1 font-serif text-4xl "><span id="b-total"><span class="count" style="--to:0"></span></span></div><div id="b-total-sub" class="mt-0.5 text-sm text-ink-mute"></div></div>
+    <div class="card relative overflow-hidden p-4"><span class="absolute inset-y-0 left-0 w-1 bg-madder"></span><div class="label">अत्यावश्यक · High priority</div><div class="mt-1 font-serif text-4xl text-madder"><span id="b-high"><span class="count" style="--to:0"></span></span></div><div id="b-high-sub" class="mt-0.5 text-sm text-ink-mute"></div></div>
+    <div class="card relative overflow-hidden p-4"><span class="absolute inset-y-0 left-0 w-1 bg-saffron"></span><div class="label">लंबित · Pending</div><div class="mt-1 font-serif text-4xl "><span id="b-pend"><span class="count" style="--to:0"></span></span></div><div id="b-pend-sub" class="mt-0.5 text-sm text-ink-mute"></div></div>
+    <div class="card relative overflow-hidden p-4"><span class="absolute inset-y-0 left-0 w-1 bg-leaf"></span><div class="label">निराकरण दर · Resolution</div><div class="mt-1 font-serif text-4xl text-leaf"><span id="b-rate"><span class="count" style="--to:0"></span></span><span class="text-2xl">%</span></div><div id="b-rate-sub" class="mt-0.5 text-sm text-ink-mute"></div></div>
+  </section>
+
   <!-- Numbers at a glance -->
   <section class="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Numbers">
     <div class="card relative overflow-hidden p-4"><span class="absolute inset-y-0 left-0 w-1 bg-indigo"></span><div class="label">आज नए · New today</div><div id="k-new" class="mt-1 font-serif text-4xl"><span class="count" style="--to:0"></span></div></div>
@@ -54,6 +63,17 @@ import Hero from "../components/Hero.astro";
   <section id="escalated" class="card mt-4 hidden border-madder/30 p-2 sm:p-3">
     <h2 class="px-3 pb-1 pt-2 text-xl font-bold text-madder">⬆ ज़िले को भेजे गए <span class="font-normal text-ink-mute">· escalated</span></h2>
     <div id="escalated-list"></div>
+  </section>
+
+  <!-- The original demo's register of the oldest unresolved cases -->
+  <section class="card mt-6 p-2 sm:p-3">
+    <h2 class="px-3 pb-2 pt-2 text-xl font-bold">शिकायत रजिस्टर <span class="font-normal text-ink-mute">· Grievance Register (Oldest Unresolved)</span></h2>
+    <div class="overflow-x-auto">
+      <table class="reg w-full text-[15px]">
+        <thead><tr><th>ID</th><th>आवेदक · Applicant</th><th>श्रेणी · Category</th><th>प्रखंड · Block</th><th>प्राथमिकता · Priority</th><th>दिन · Days</th><th>स्थिति · Status</th></tr></thead>
+        <tbody id="oldest"></tbody>
+      </table>
+    </div>
   </section>
 
   <!-- Today's work list -->
@@ -129,7 +149,7 @@ import Hero from "../components/Hero.astro";
   <script>
     import QRCode from "qrcode";
     import { addMic } from "../lib/voice";
-    import { api, getMe, toast, type Letter } from "../lib/api";
+    import { api, catHi, esc, getMe, toast, type Letter } from "../lib/api";
     import { emptyState, letterRow } from "../lib/render";
 
     const $ = (id: string) => document.getElementById(id)!;
@@ -137,6 +157,7 @@ import Hero from "../components/Hero.astro";
     getMe().then((me) => ($("hello-name").textContent = `, ${me.name}`)).catch(() => {});
 
     // ---------------- data
+    document.addEventListener("click", (e) => { const tr = (e.target as Element).closest<HTMLElement>("tr[data-href]"); if (tr) location.href = tr.dataset.href!; });
     const seen = new Set<number>();
     let firstLoad = true;
 
@@ -153,7 +174,13 @@ import Hero from "../components/Hero.astro";
         $("escalated").classList.toggle("hidden", !rows.length);
         $("escalated-list").innerHTML = rows.map((l) => letterRow(l)).join("");
       }).catch(() => {});
-      for (const [id, v] of [["k-new", s.today_new], ["k-open", s.open], ["k-late", s.overdue], ["k-done", s.resolved_30d]] as const) {
+      const rate = s.total ? Math.round((s.resolved_all / s.total) * 100) : 0;
+      $("brief").innerHTML = `<strong>सिस्टम विवरण · System brief —</strong> कुल ${s.total} शिकायतें · आज ${s.today_new} प्राप्त · सर्वाधिक: <strong class="text-terracotta">${esc(s.top_block ?? "—")}</strong> · प्रमुख श्रेणी: <strong class="text-indigo">${esc(catHi(s.top_category))}</strong> · ${s.high} अत्यावश्यक · निराकरण दर <strong class="text-leaf">${rate}%</strong>`;
+      $("b-total-sub").textContent = `${s.today_new} आज प्राप्त · today`;
+      $("b-high-sub").textContent = `${s.total ? Math.round((s.high / s.total) * 100) : 0}% of total`;
+      $("b-pend-sub").textContent = `${s.total ? Math.round((s.pending / s.total) * 100) : 0}% of total`;
+      $("b-rate-sub").textContent = "of all registered";
+      for (const [id, v] of [["b-total", s.total], ["b-high", s.high], ["b-pend", s.pending], ["b-rate", rate], ["k-new", s.today_new], ["k-open", s.open], ["k-late", s.overdue], ["k-done", s.resolved_30d]] as const) {
         const el = document.querySelector<HTMLElement>(`#${id} .count`)!;
         if (el.style.getPropertyValue("--to") !== String(v)) { el.style.setProperty("--to", String(v)); el.style.animation = "none"; void el.offsetWidth; el.style.animation = ""; }
       }
@@ -167,6 +194,17 @@ import Hero from "../components/Hero.astro";
       ny.classList.toggle("flex", !!s.needs_you);
       $("needs-you-text").textContent = `${s.needs_you} पत्र आपकी मदद चाहते हैं · need a quick check`;
 
+      api<Letter[]>("/api/letters?view=open&sort=oldest&limit=15").then((rows) => {
+        const now = Date.now();
+        $("oldest").innerHTML = rows.map((l) => {
+          const days = Math.max(0, Math.floor((now - new Date(l.received_at).getTime()) / 864e5));
+          const age = days > 20 ? "text-madder" : days > 10 ? "text-saffron" : "text-leaf";
+          const pr = l.priority === "High" ? "▲" : l.priority === "Medium" ? "►" : "●";
+          const prc = l.priority === "High" ? "text-madder" : l.priority === "Medium" ? "text-saffron" : "text-leaf";
+          const sc = l.status === "Open" ? "text-madder" : l.status === "In Progress" ? "text-saffron" : "text-leaf";
+          return `<tr data-href="/case/?id=${l.id}"><td class="font-mono text-indigo">${esc(l.case_no ?? "—")}</td><td>${esc(l.complainant_name ?? "—")}</td><td>${esc(catHi(l.category))}</td><td>${esc(l.block ?? "—")}</td><td class="${prc} font-semibold">${pr} ${l.priority}</td><td class="${age} font-semibold">${days}d</td><td class="${sc} font-semibold">${l.status}</td></tr>`;
+        }).join("") || `<tr><td colspan="7" class="p-6 text-center text-ink-mute">कुछ नहीं · Nothing unresolved</td></tr>`;
+      }).catch(() => {});
       $("work-list").innerHTML = work.length
         ? work.map((l) => letterRow(l)).join("")
         : emptyState("🌿", "आज कोई काम बाकी नहीं", "Nothing due in the next 3 days");
