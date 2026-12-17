@@ -14,23 +14,29 @@ const { title, app = true, bare = false } = Astro.props;
     <title>{title} · NGIS</title>
     <link rel="icon" href="/c/icon.svg" type="image/svg+xml" />
     <script is:inline>
-      // Opening the site: signed in already → straight in (the doors open);
-      // not signed in → the welcome screen first, once per visit.
+      // Decide before anything is shown: signed in → in (the doors open); not → welcome / login.
+      // The page stays hidden while this is checked, so the dashboard never flashes at a signed-out visitor.
       (function () {
-        var h = document.documentElement;
+        var h = document.documentElement, ss;
         try {
-          if (sessionStorage.getItem("ngis-doors") === "1") h.classList.add("doors-shut");
+          ss = sessionStorage;
+          var p = location.pathname, isLogin = p.indexOf("/login") === 0, entered = ss.getItem("ngis-entered");
+          if (ss.getItem("ngis-doors") === "1") h.classList.add("doors-shut");
           setTimeout(function () { h.classList.remove("doors-shut", "gate-wait"); }, 9000);   // never get stuck
-          if (sessionStorage.getItem("ngis-entered")) return;
+          var fresh = Date.now() - Number(ss.getItem("ngis-auth") || 0) < 600000;
+          if (isLogin ? entered : (entered && fresh)) return;
           h.classList.add("gate-wait");
           fetch("/api/auth/me", { credentials: "same-origin" }).then(function (r) {
             if (r.ok) {
-              sessionStorage.setItem("ngis-entered", "1");
-              window.__gateOk = true;
-              if (location.pathname.indexOf("/login") === 0) { location.replace("/"); return; }
-              h.classList.add("doors-shut"); h.classList.remove("gate-wait");
+              ss.setItem("ngis-auth", String(Date.now()));
+              if (!entered) { ss.setItem("ngis-entered", "1"); ss.setItem("ngis-doors", "1"); h.classList.add("doors-shut"); }
+              if (isLogin) { location.replace("/"); return; }
+              h.classList.remove("gate-wait");
               window.dispatchEvent(new Event("ngis-gate"));
-            } else location.replace("/welcome/");
+            } else {
+              ss.removeItem("ngis-auth");
+              location.replace(!entered ? "/welcome/" : isLogin ? "/login/" : "/login/?next=" + encodeURIComponent(p + location.search));
+            }
           }).catch(function () { location.replace("/welcome/"); });
         } catch (e) { h.classList.remove("gate-wait"); }
       })();
@@ -105,13 +111,18 @@ const { title, app = true, bare = false } = Astro.props;
       // the dip to ink between screens
       import { openDoors } from "../lib/doors";
       // arriving through the doors: they were painted shut first; now they slide open
+      // …but only once the page behind them has its content, so nobody sees it fill in
+      let ready = false;
+      addEventListener("ngis-ready", () => (ready = true));
       const arrive = () => {
         if (!document.documentElement.classList.contains("doors-shut")) return;
         try { sessionStorage.removeItem("ngis-doors"); } catch {}
-        setTimeout(openDoors, 550);
+        const t0 = performance.now();
+        const wait = () => (ready && performance.now() - t0 > 650) || performance.now() - t0 > 2600 ? openDoors() : setTimeout(wait, 80);
+        wait();
       };
-      if ((window as any).__gateOk || sessionStorage.getItem("ngis-entered")) arrive();
-      else addEventListener("ngis-gate", arrive, { once: true });
+      if (document.documentElement.classList.contains("gate-wait")) addEventListener("ngis-gate", arrive, { once: true });
+      else arrive();
       const veil = document.getElementById("nav-veil")!;
       addEventListener("pageshow", () => veil.classList.remove("on"));
       document.addEventListener("click", (e) => {
@@ -142,7 +153,7 @@ const { title, app = true, bare = false } = Astro.props;
         }).catch(() => {});
         document.getElementById("logout")?.addEventListener("click", async () => {
           await api("/api/auth/logout", { method: "POST" }).catch(() => {});
-          try { sessionStorage.removeItem("ngis-entered"); sessionStorage.removeItem("ngis-doors"); } catch {}
+          try { ["ngis-entered", "ngis-doors", "ngis-auth"].forEach((k) => sessionStorage.removeItem(k)); } catch {}
           location.href = "/welcome/";
         });
       </script>

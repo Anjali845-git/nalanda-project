@@ -51,6 +51,7 @@ import { TEMPLE } from "../lib/art";
           password: (f.elements.namedItem("password") as HTMLInputElement).value } });
         const next = new URLSearchParams(location.search).get("next");
         await closeDoors();                 // the doors slide shut…
+        try { sessionStorage.setItem("ngis-auth", String(Date.now())); } catch {}
         arriveThroughDoors();               // …and open again on the main page
         location.href = next && next.startsWith("/") && !next.startsWith("//") ? next : "/";
       } catch (x: any) {

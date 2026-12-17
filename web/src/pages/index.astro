@@ -176,7 +176,7 @@ import Hero from "../components/Hero.astro";
       recent.forEach((l) => seen.add(l.id));
       firstLoad = false;
     }
-    refresh().catch((e) => toast(e.message, "err"));
+    refresh().then(() => window.dispatchEvent(new Event("ngis-ready"))).catch((e) => { toast(e.message, "err"); window.dispatchEvent(new Event("ngis-ready")); });
 
     // ---------------- live updates
     let timer: number | undefined;

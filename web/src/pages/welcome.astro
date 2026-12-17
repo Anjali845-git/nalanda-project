@@ -24,11 +24,15 @@ import { SPLASH_HTML } from "../lib/splash-html";
       import { start } from "../lib/i18n";
       start();
       const veil = document.getElementById("veil")!;
-      document.getElementById("enter")!.addEventListener("click", (e) => {
+      document.getElementById("enter")!.addEventListener("click", async (e) => {
         e.preventDefault();
-        try { sessionStorage.setItem("ngis-entered", "1"); } catch {}
-        veil.classList.add("on");
-        setTimeout(() => (location.href = "/"), 450);
+        veil.classList.add("on");   // the dip to ink starts at once; we find out where to go while it fades
+        const signedIn = await fetch("/api/auth/me", { credentials: "same-origin" }).then((r) => r.ok, () => false);
+        try {
+          sessionStorage.setItem("ngis-entered", "1");
+          if (signedIn) { sessionStorage.setItem("ngis-auth", String(Date.now())); sessionStorage.setItem("ngis-doors", "1"); }
+        } catch {}
+        setTimeout(() => (location.href = signedIn ? "/" : "/login/"), 420);
       });
     </script>
   </body>

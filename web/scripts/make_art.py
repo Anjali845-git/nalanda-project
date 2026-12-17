@@ -147,8 +147,10 @@ def gate() -> str:
         off = 32 if r % 2 else 0
         for x in range(-64 + off, 1040, 64):
             ver.append(f"M{x},{r * 28} v28")
+    e.append('<defs><radialGradient id="gv" cx=".5" cy=".5" r=".72"><stop offset=".55" stop-color="#33210F" stop-opacity="0"/><stop offset="1" stop-color="#33210F" stop-opacity=".2"/></radialGradient></defs>')
     e.append(path(hor, TER, 1.1, "none", still=True, extra=' stroke-opacity=".28"'))
     e.append(path("".join(ver), TER, 1.1, "none", still=True, extra=' stroke-opacity=".28"'))
+    e.append(f'<rect x="-20" y="-20" width="1040" height="740" fill="url(#gv)"/>')
     # the arch: a pointed doorway, inner field lighter than the wall
     def arch_path(inset):
         cx, half, spring, rr = 500, 300 - inset, 440, 300 - inset
@@ -158,6 +160,28 @@ def gate() -> str:
     e.append(path(arch_path(0), INK, 3, "#FBF4E2", 1, still=True))
     e.append(path(arch_path(14), TER, 1.6, "none", still=True))
     e.append(path(arch_path(28), INK, 1.2, "none", still=True, extra=' stroke-opacity=".6"'))
+    # bronze studs along the inner edge of the arch, like the studded doors of old gateways
+    cxa, half2, spring2, rr2 = 500, 300 - 21, 440, 300 - 21
+    top2 = spring2 - rr2 * 1.15
+    segs = [((cxa - half2, 760), (cxa - half2, spring2))]
+    pts = []
+    def lerp(p, q, t): return (p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t)
+    for t in [i / 40 for i in range(41)]:
+        pts.append(lerp((cxa - half2, 760), (cxa - half2, spring2), t))
+    P = [(cxa - half2, spring2), (cxa - half2, spring2 - rr2 * .55), (cxa - half2 * .45, top2 + 70), (cxa, top2)]
+    for t in [i / 80 for i in range(1, 81)]:
+        pts.append(bez(*P, t))
+    acc, last = 0.0, pts[0]
+    studs = []
+    for p in pts[1:]:
+        acc += math.dist(p, last); last = p
+        if acc >= 34:
+            acc = 0; studs.append(p)
+    for (x, y) in studs:
+        if y < top2 + 46 and abs(x - 500) < 40:
+            continue
+        for xx in (x, 1000 - x):
+            e.append(circle(xx, y, 5.2, INK, 1.3, SAF, 1, still=True))
     # keystone lotus bud at the top of the arch
     ky = 440 - 300 * 1.15
     e.append(path(f"M500,{f(ky + 34)} C470,{f(ky + 10)} 474,{f(ky - 18)} 500,{f(ky - 34)} C526,{f(ky - 18)} 530,{f(ky + 10)} 500,{f(ky + 34)}Z", INK, 2, TER, .85, still=True))
@@ -167,6 +191,11 @@ def gate() -> str:
     e.append(circle(cx, cy, R + 16, TER, 1.4, "none", still=True))
     e.append(circle(cx, cy, R, INK, 3, "#F7EDD6", 1, still=True))
     e.append(circle(cx, cy, R - 14, INK, 1.4, "none", still=True))
+    for i in range(12):          # a ring of lotus petals around the wheel
+        a = i * math.pi / 6 + math.pi / 12
+        px, py = cx + (R + 18) * math.cos(a), cy + (R + 18) * math.sin(a)
+        d = f"M{f(px)},{f(py)} Q{f(cx + (R + 40) * math.cos(a - .16))},{f(cy + (R + 40) * math.sin(a - .16))} {f(cx + (R + 58) * math.cos(a))},{f(cy + (R + 58) * math.sin(a))} Q{f(cx + (R + 40) * math.cos(a + .16))},{f(cy + (R + 40) * math.sin(a + .16))} {f(px)},{f(py)}Z"
+        e.append(path(d, INK, 1.2, IND if i % 2 else TER, .7, still=True))
     spokes, dots = [], []
     for i in range(24):
         a = i * math.pi / 12

@@ -9,7 +9,7 @@ export function closeDoors(): Promise<void> {
   d.classList.add("show", "open");
   void d.offsetWidth;                    // start apart…
   d.classList.remove("open");            // …and slide together
-  return new Promise((r) => setTimeout(r, 1150));
+  return new Promise((r) => setTimeout(r, 1550));
 }
 
 /** Slide the doors apart. The page was painted behind them while they were shut. */
@@ -20,7 +20,7 @@ export function openDoors() {
   d.classList.add("show");
   void d.offsetWidth;
   d.classList.add("open");
-  setTimeout(() => d.classList.remove("show", "open"), 1400);
+  setTimeout(() => d.classList.remove("show", "open"), 1800);
 }
 
 /** Tell the next page to open the doors on arrival. */

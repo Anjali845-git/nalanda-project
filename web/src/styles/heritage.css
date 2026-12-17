@@ -81,14 +81,16 @@ body[data-app] .ms-c-tl, body[data-app] .ms-c-tr { display: none; }   /* the hea
 
 /* ───────── The shutter: two painted doors that close, then open onto the main page ───────── */
 html.gate-wait body { visibility: hidden; }
-.doors { position: fixed; inset: 0; z-index: 500; display: none; pointer-events: none; }
+.doors { position: fixed; inset: 0; z-index: 500; display: none; pointer-events: none; perspective: 2600px; overflow: hidden; }
 .doors.show, html.doors-shut .doors { display: block; pointer-events: auto; }
-.door { position: absolute; top: 0; bottom: 0; width: 50%; overflow: hidden;
+.door { position: absolute; top: 0; bottom: 0; width: 50%; overflow: hidden; backface-visibility: hidden;
   background: radial-gradient(120% 90% at 50% 40%, #F9F0DA 0%, var(--sp-parchment, #F4E7C8) 60%, #EAD7AE 100%);
-  transition: transform 1.15s cubic-bezier(.76, 0, .2, 1); will-change: transform; }
+  transition: transform 1.5s cubic-bezier(.62, 0, .18, 1), filter 1.5s ease; will-change: transform; }
+.door-l { transform-origin: left center; } .door-r { transform-origin: right center; }
 .door::before { content: ""; position: absolute; inset: 16px; border: 1.5px solid rgb(51 33 15 / .6); }
 .door::after { content: ""; position: absolute; inset: 25px; border: 1px solid rgb(195 83 45 / .65); }
 .door-l { left: 0; border-right: 3px solid var(--color-ink); }
+
 .door-r { right: 0; border-left: 3px solid var(--color-ink); }
 .door-l::before, .door-l::after { right: -1px; border-right: 0; }
 .door-r::before, .door-r::after { left: -1px; border-left: 0; }
@@ -98,9 +100,13 @@ html.gate-wait body { visibility: hidden; }
 .door-art svg { width: 100%; height: 100%; display: block; }
 .knob { position: absolute; top: 86%; width: 22px; height: 22px; margin-top: -11px; border-radius: 50%; z-index: 2;
   background: radial-gradient(circle at 35% 30%, #FFE7A8, var(--color-saffron) 55%, #A9700B); box-shadow: 0 0 0 3px var(--color-ink), 0 4px 10px rgb(51 33 15 / .4); }
+.knob::after { content: ""; position: absolute; left: 50%; top: 100%; width: 14px; height: 18px; margin-left: -7px; border: 2.5px solid var(--color-ink); border-top: 0; border-radius: 0 0 14px 14px; }
 .door-l .knob { right: 14px; } .door-r .knob { left: 14px; }
-.doors.open .door-l { transform: translateX(-102%); }
-.doors.open .door-r { transform: translateX(102%); }
+.doors.open .door-l { transform: rotateY(-106deg); filter: brightness(.55); }
+.doors.open .door-r { transform: rotateY(106deg); filter: brightness(.55); }
+/* a thin line of light down the middle as the doors part */
+.doors::after { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px; background: var(--color-saffron); box-shadow: 0 0 30px 10px rgb(233 162 27 / .6); opacity: 0; transition: opacity .5s ease; z-index: -1; }
+.doors.open::after { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .doors, html.doors-shut .doors { display: none !important; } }
 @media print { .doors { display: none !important; } }
 
