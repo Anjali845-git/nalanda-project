@@ -116,3 +116,12 @@ Streamlit reruns are server-side, so a pre-navigation spinner is impossible with
 - The map (`Analytics Suite`) uses an inline Mapbox style (`_parchment_canvas`) — parchment background, zero tile/glyph/sprite requests. Its `sources` block contains a dummy non-empty geojson source (`ngis-blank`): **Streamlit's frontend strips empty objects from the figure spec**, and a missing `sources` fails mapbox-gl style validation as an opaque "Mapbox error.". Do not "simplify" it away.
 - Content entrances are time-based; scroll-driven timelines decorate only.
 - Reduced-motion guard near the end of the master CSS block; mirror any new animation there.
+
+## 3. The website (`web/`) — the same two acts, plus a shutter
+
+The Astro site carries the demo's look. Files: `web/src/styles/splash.css` (The Threshold), `heritage.css` (frame, corners, hero, login, doors), `web/src/lib/motifs.ts` and `splash-html.ts` (the drawings, exported from `splash.py`).
+
+- **Opening the site.** Signed in already → straight to the console, the doors open. Not signed in → `/welcome/` (the Threshold), then *Enter Console* → `/login/`. Logging out clears the "entered" flag, so the next visit starts at the Threshold again. The gate is the inline script in `layouts/Base.astro`; the flag is `sessionStorage["ngis-entered"]`.
+- **Login** (`pages/login.astro`, layout `bare`): the Mithila painting on the left (drawn line by line, then the mandala turns slowly), the form on the right.
+- **The shutter** (`lib/doors.ts`): after a successful login the two painted doors slide shut, the next page loads behind them (`sessionStorage["ngis-doors"]`, painted shut by the inline script so there is no flash), then they slide open. Reduced-motion users skip it.
+- A signed-in session lasts `NGIS_SESSION_HOURS` (default 12).

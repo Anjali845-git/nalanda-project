@@ -7,6 +7,7 @@
 }
 /* ── Stage: parchment blooms out of the dark first frame */
 .splash-stage{
+  --m:min(74vmin,640px);
   position:fixed;inset:0;z-index:100;overflow:hidden;
   background:
     radial-gradient(90% 70% at 50% 38%, #F7EDD6 0%, var(--sp-parchment) 55%, var(--sp-parchment-2) 100%);
@@ -100,20 +101,18 @@
 
 /* ── Title stack (halo ::before lifts it off the mandala lines) */
 .sp-center{
-  position:absolute;inset:0;z-index:6;display:flex;flex-direction:column;
+  position:absolute;inset:-6% 0 0 0;z-index:6;display:flex;flex-direction:column;
   align-items:center;justify-content:center;text-align:center;
-  pointer-events:none;padding-bottom:6vh;
+  pointer-events:none;padding-bottom:0;
 }
 .sp-center::before{
-  content:"";position:absolute;left:50%;top:47%;width:min(66vmin,580px);
-  height:min(56vmin,470px);transform:translate(-50%,-50%);z-index:-1;
+  /* a clear medallion: the mandala's inner star is hidden behind it, so the words read cleanly */
+  content:"";position:absolute;left:50%;top:50%;z-index:-1;
+  width:calc(var(--m) * .63);height:calc(var(--m) * .63);transform:translate(-50%,-50%);
   border-radius:50%;
-  /* denser parchment fill instead of backdrop-filter: the mandala rotates
-     beneath this halo, so a backdrop blur re-computed every frame for the
-     splash's whole lifetime. The feathered mask alone softens the lines. */
-  background:rgba(247,237,214,.93);
-  -webkit-mask:radial-gradient(closest-side,#000 45%,transparent 98%);
-  mask:radial-gradient(closest-side,#000 45%,transparent 98%);
+  background:radial-gradient(circle at 50% 38%,#FDF7E8 0%,#F7EDD6 60%,#F1E2BD 100%);
+  box-shadow:0 0 0 2px var(--sp-ink),0 0 0 7px #F7EDD6,0 0 0 8.5px var(--sp-terracotta),0 18px 50px rgba(51,33,15,.20);
+  opacity:0;animation:sp-pop .9s var(--sp-e) 2.3s forwards;
 }
 .sp-title{
   font-family:'Noto Serif Devanagari',serif;font-weight:700;
@@ -133,9 +132,9 @@
             sp-sheen-text 7s linear 4.2s 2;
 }
 .sp-sub{
-  font-family:'Instrument Serif',serif;font-size:clamp(17px,2.6vmin,26px);
-  letter-spacing:.34em;text-indent:.34em;text-transform:uppercase;
-  color:var(--sp-madder);margin-top:1.2vmin;
+  font-family:'Instrument Serif',serif;font-size:clamp(15px,2.3vmin,23px);line-height:1.3;
+  letter-spacing:.22em;text-indent:.22em;text-transform:uppercase;text-align:center;
+  max-width:calc(var(--m) * .5);text-wrap:balance;color:var(--sp-madder);margin-top:.8vmin;
   opacity:0;animation:sp-fade-up .8s var(--sp-e) 3.3s forwards;
 }
 .sp-rule{
@@ -145,11 +144,11 @@
 }
 .sp-kicker{
   font-family:'Plus Jakarta Sans',sans-serif;font-weight:500;
-  font-size:clamp(12px,1.7vmin,15px);letter-spacing:.18em;
-  color:rgba(51,33,15,.72);margin-top:2vmin;
+  font-size:clamp(11px,1.5vmin,13px);letter-spacing:.1em;line-height:1.55;text-align:center;
+  max-width:calc(var(--m) * .5);text-wrap:balance;
+  color:rgba(51,33,15,.72);margin-top:1.6vmin;
   opacity:0;animation:sp-fade-up .8s var(--sp-e) 3.8s forwards;
 }
-
 
 /* ── Enter button */
 .sp-cta{
@@ -172,6 +171,7 @@
 .ink-veil{position:fixed;inset:0;z-index:300;background:var(--sp-ink);opacity:0;pointer-events:none;transition:opacity .45s ease}
 .ink-veil.on{opacity:1;pointer-events:auto}
 /* ── Keyframes */
+@keyframes sp-pop{from{opacity:0;transform:translate(-50%,-50%) scale(.82)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
 @keyframes sp-draw{to{stroke-dashoffset:0}}
 @keyframes sp-fill{from{fill-opacity:0}}  /* 100% = element's own fill-opacity */
 @keyframes sp-fade-in{from{opacity:0}to{opacity:1}}

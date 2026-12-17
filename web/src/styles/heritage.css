@@ -78,3 +78,99 @@ body[data-app] .ms-c-tl, body[data-app] .ms-c-tr { display: none; }   /* the hea
   .hero-bg, .login-mandala svg, .login-fish, .live-pill i { animation: none !important; }
   .hero-rule { width: min(220px, 40%); animation: none; }
 }
+
+/* ───────── The shutter: two painted doors that close, then open onto the main page ───────── */
+html.gate-wait body { visibility: hidden; }
+.doors { position: fixed; inset: 0; z-index: 500; display: none; pointer-events: none; }
+.doors.show, html.doors-shut .doors { display: block; pointer-events: auto; }
+.door { position: absolute; top: 0; bottom: 0; width: 50%; overflow: hidden;
+  background: radial-gradient(120% 90% at 50% 40%, #F9F0DA 0%, var(--sp-parchment, #F4E7C8) 60%, #EAD7AE 100%);
+  transition: transform 1.15s cubic-bezier(.76, 0, .2, 1); will-change: transform; }
+.door::before { content: ""; position: absolute; inset: 16px; border: 1.5px solid rgb(51 33 15 / .6); }
+.door::after { content: ""; position: absolute; inset: 25px; border: 1px solid rgb(195 83 45 / .65); }
+.door-l { left: 0; border-right: 3px solid var(--color-ink); }
+.door-r { right: 0; border-left: 3px solid var(--color-ink); }
+.door-l::before, .door-l::after { right: -1px; border-right: 0; }
+.door-r::before, .door-r::after { left: -1px; border-left: 0; }
+.door-art { position: absolute; top: 50%; width: min(88vmin, 780px); height: min(88vmin, 780px); margin-top: calc(min(88vmin, 780px) / -2); }
+.door-l .door-art { right: calc(min(88vmin, 780px) / -2); }
+.door-r .door-art { left: calc(min(88vmin, 780px) / -2); }
+.door-art svg { width: 100%; height: 100%; display: block; }
+.knob { position: absolute; top: 50%; width: 22px; height: 22px; margin-top: -11px; border-radius: 50%; z-index: 2;
+  background: radial-gradient(circle at 35% 30%, #FFE7A8, var(--color-saffron) 55%, #A9700B); box-shadow: 0 0 0 3px var(--color-ink), 0 4px 10px rgb(51 33 15 / .4); }
+.door-l .knob { right: 14px; } .door-r .knob { left: 14px; }
+.doors.open .door-l { transform: translateX(-102%); }
+.doors.open .door-r { transform: translateX(102%); }
+@media (prefers-reduced-motion: reduce) { .doors, html.doors-shut .doors { display: none !important; } }
+@media print { .doors { display: none !important; } }
+
+/* ───────── Login: Mithila painting on one side, the form on the other ───────── */
+@keyframes art-draw { to { stroke-dashoffset: 0; } }
+@keyframes art-fade { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@keyframes art-rot { to { transform: rotate(360deg); } }
+@keyframes art-bob { from { transform: translateY(-5px); } to { transform: translateY(6px); } }
+.login-grid { min-height: 100dvh; display: grid; grid-template-columns: 1fr; }
+@media (min-width: 1024px) { .login-grid { grid-template-columns: minmax(0, 1.18fr) minmax(0, .82fr); } }
+.art { position: relative; overflow: hidden; min-height: 230px; background: radial-gradient(90% 75% at 50% 42%, #FBF3DD 0%, var(--sp-parchment) 58%, var(--sp-parchment-2) 100%); }
+@media (min-width: 1024px) { .art { min-height: 100dvh; } }
+.art::before { content: ""; position: absolute; inset: 0; opacity: .14; mix-blend-mode: multiply; pointer-events: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+.art-frame { position: absolute; inset: 14px; border: 1.5px solid rgb(51 33 15 / .6); z-index: 4; pointer-events: none; }
+.art-frame::after { content: ""; position: absolute; inset: 7px; border: 1px solid rgb(195 83 45 / .65); }
+.art-strip { position: absolute; inset: 34px; z-index: 4; pointer-events: none; border: 5px solid transparent;
+  background: repeating-linear-gradient(90deg, rgb(195 83 45 / .4) 0 2px, transparent 2px 9px) top / 100% 5px no-repeat,
+              repeating-linear-gradient(90deg, rgb(44 75 143 / .38) 0 2px, transparent 2px 9px) bottom / 100% 5px no-repeat; }
+.art .d { stroke-dasharray: 1; stroke-dashoffset: 1; animation: art-draw 1.5s var(--sp-e, cubic-bezier(.16,1,.3,1)) calc(var(--d, 0s) * .75 + .15s) forwards; }
+.art .f { fill-opacity: var(--fo, 1); }
+.art .d.f { fill-opacity: var(--fo, 1); }
+.art-corner { position: absolute; z-index: 5; width: 92px; height: 92px; }
+.art-corner svg, .art-piece svg { width: 100%; height: auto; display: block; }
+.art-corner.c-tl { top: 24px; left: 24px; } .art-corner.c-tr { top: 24px; right: 24px; transform: rotate(90deg); }
+.art-corner.c-br { bottom: 24px; right: 24px; transform: rotate(180deg); } .art-corner.c-bl { bottom: 24px; left: 24px; transform: rotate(270deg); }
+.art-mandala { position: absolute; left: 50%; top: 47%; width: min(88%, 74vh); aspect-ratio: 1; transform: translate(-50%, -50%); z-index: 2; }
+.art-mandala svg { width: 100%; height: 100%; animation: art-rot 200s linear 2.5s infinite; }
+.art-piece { position: absolute; z-index: 3; opacity: 0; animation: art-fade .9s cubic-bezier(.16,1,.3,1) forwards; }
+.art-piece > div { animation: art-bob 8s ease-in-out infinite alternate; }
+.art-peacock { right: 7%; bottom: 13%; width: min(25%, 230px); animation-delay: 1.9s; }
+.art-fish1 { left: 8%; bottom: 14%; width: min(19%, 170px); animation-delay: 2.1s; }
+.art-fish2 { right: 9%; top: 15%; width: min(15%, 140px); animation-delay: 2.3s; transform: scaleX(-1); }
+.art-lotus { left: 8%; top: 16%; width: min(15%, 140px); animation-delay: 2.5s; }
+.art-caption { position: absolute; z-index: 6; left: 50%; bottom: 46px; transform: translateX(-50%); width: max-content; max-width: 78%; text-align: center;
+  padding: 10px 22px; border-radius: 999px; background: rgb(251 243 221 / .96); border: 1px solid rgb(51 33 15 / .5);
+  box-shadow: 0 0 0 3px var(--sp-parchment), 0 0 0 4px rgb(195 83 45 / .6); opacity: 0; animation: art-fade .9s cubic-bezier(.16,1,.3,1) 3s forwards; }
+.art-caption b { display: block; font-family: "Noto Serif Devanagari", serif; font-size: clamp(17px, 1.6vw, 23px); line-height: 1.5; color: var(--color-ink); }
+.art-caption span { font-family: var(--font-serif); font-style: italic; font-size: clamp(14px, 1.2vw, 17px); color: var(--color-madder); }
+@media (max-width: 1023px) { .art-peacock, .art-fish1, .art-fish2, .art-lotus, .art-caption, .art-strip { display: none; } .art-mandala { width: 150px; top: 50%; } .art-corner { width: 60px; height: 60px; } }
+
+.login-side { position: relative; display: grid; place-items: center; padding: 56px 24px; border-left: 5px double rgb(51 33 15 / .45);
+  background: radial-gradient(100% 70% at 50% 0%, #FBF4E2 0%, var(--color-paper) 45%, var(--color-paper-2) 100%); }
+.login-card { width: min(100%, 380px); animation: art-fade .8s cubic-bezier(.16,1,.3,1) .35s both; }
+.login-eyebrow { display: flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 700; letter-spacing: .28em; color: var(--color-terracotta); }
+.login-eyebrow::before, .login-eyebrow::after { content: ""; height: 1px; flex: 1; background: linear-gradient(90deg, transparent, rgb(195 83 45 / .55)); }
+.login-eyebrow::after { transform: scaleX(-1); }
+.login-hi { margin: 14px 0 0; text-align: center; font-family: "Noto Serif Devanagari", serif; font-weight: 700; line-height: 1.2; font-size: clamp(54px, 7vw, 82px);
+  padding: .25em .15em; margin-inline: -.15em; color: transparent; -webkit-background-clip: text; background-clip: text; background-size: 300% 100%; background-position: 100% 0;
+  background-image: linear-gradient(105deg, var(--color-ink) 0%, var(--color-ink) 34%, var(--color-madder) 46%, var(--color-terracotta) 52%, var(--color-indigo) 60%, var(--color-ink) 72%, var(--color-ink) 100%);
+  animation: sp-sheen-text 7s linear 1.2s 2; }
+.login-en { margin-top: -6px; text-align: center; font-family: var(--font-serif); font-style: italic; font-size: 22px; color: var(--color-ink-dim); }
+.login-rule { width: 0; height: 2px; margin: 16px auto 0; background: var(--color-saffron); box-shadow: 0 0 12px rgb(233 162 27 / .5); animation: rule-grow 1s cubic-bezier(.16,1,.3,1) .9s forwards; }
+.login-form { margin-top: 30px; display: grid; gap: 26px; }
+.fld { position: relative; }
+.fld label { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--color-ink-mute); }
+.fld label::before { content: "◆"; font-size: 8px; color: var(--color-terracotta); }
+.fld input { width: 100%; background: transparent; border: 0; border-bottom: 1.5px solid rgb(51 33 15 / .35); padding: 10px 2px 9px; font-size: 20px; color: var(--color-ink); outline: none; border-radius: 0; }
+.fld input:focus-visible { outline: none; }
+.fld::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: linear-gradient(90deg, var(--color-saffron), var(--color-terracotta)); transform: scaleX(0); transform-origin: left; transition: transform .45s cubic-bezier(.16,1,.3,1); }
+.fld:focus-within::after { transform: scaleX(1); }
+.login-btn { position: relative; overflow: hidden; width: 100%; padding: 15px 20px; border-radius: 999px; border: 1px solid var(--color-ink); background: var(--color-ink); color: #F7EDD6;
+  font-family: var(--font-serif); font-size: 22px; letter-spacing: .04em; cursor: pointer;
+  box-shadow: 0 0 0 3px var(--color-paper), 0 0 0 5px var(--color-ink), 0 10px 26px rgb(51 33 15 / .26); transition: background .25s, transform .2s; }
+.login-btn:hover { background: var(--color-madder); border-color: var(--color-madder); }
+.login-btn:active { transform: scale(.98); }
+.login-btn:disabled { opacity: .6; cursor: wait; }
+.login-btn:focus-visible { outline: 3px solid var(--color-saffron); outline-offset: 5px; }
+.login-btn::before { content: ""; position: absolute; inset: 0; background: linear-gradient(110deg, transparent 30%, rgb(255 255 255 / .22) 50%, transparent 70%); transform: translateX(-130%); animation: sp-sheen 4.2s ease 1.6s 3; }
+.login-note { margin-top: 26px; text-align: center; font-size: 15px; color: var(--color-ink-mute); }
+@media (prefers-reduced-motion: reduce) { .art .d { animation: none; stroke-dashoffset: 0; } .art-piece, .art-caption, .login-card { opacity: 1; animation: none; } .art-mandala svg { animation: none; } .login-rule { width: 120px; animation: none; } }
+@keyframes sp-sheen-text { from { background-position: 100% 0; } to { background-position: -200% 0; } }
+@keyframes sp-sheen { 0% { transform: translateX(-130%); } 55%, 100% { transform: translateX(130%); } }

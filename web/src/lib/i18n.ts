@@ -70,6 +70,7 @@ const WORDS: Record<string, string> = {
   "शिकायतें कहाँ से आ रही हैं, किस विभाग को जा रही हैं, और हर महीने कितनी निपटीं।": "Where letters come from, which department they go to, and how many are resolved each month.",
   "हर श्रेणी की केंद्रीय और बिहार की योजनाएँ, किसे लिखना है, और मामला ऊपर कैसे जाएगा।": "Central and Bihar schemes for each category, who to write to, and how a case escalates.",
   "किसी प्रखंड पर क्लिक करें — उसके मामले नीचे दिखेंगे।": "Click a block to see its cases below.",
+  "स्वागत है": "Welcome", "हर पत्र, एक आवाज़": "", "प्रवेश करें · Sign in": "Sign in",
   "टीम": "Team", "कुल पत्र": "", "विभाग चुनना बाकी": "", "AI की कतार में": "", "AI से नहीं पढ़े गए": "", "माँगें": "", "गड़बड़ियाँ": "", "रफ़्तार": "", "मिनट से चालू": "",
   "हिलसा": "Hilsa", "राजगीर": "Rajgir", "बिहारशरीफ": "Biharsharif", "ये फ़ोन सिर्फ़ फ़ोटो भेज सकते हैं, कुछ पढ़ नहीं सकते। खो जाए तो यहाँ से हटा दें।": "These phones can only send photos and can't read anything. Remove one here if it's lost.",
   "एक बार जोड़ें — फिर हर मामले में कॉल, पत्र और ईमेल एक क्लिक में।": "Add them once, then call, write or email from any case in one click.",
