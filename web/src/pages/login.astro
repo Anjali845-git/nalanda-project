@@ -1,20 +1,14 @@
 ---
 import Base from "../layouts/Base.astro";
-import { CORNER, FISH, LOTUS, MANDALA, PEACOCK } from "../lib/motifs";
+import { TREE } from "../lib/art";
 ---
 <Base title="लॉग इन" app={false} bare>
   <div class="login-grid">
     <!-- Left: the Mithila painting, drawn line by line -->
     <aside class="art" aria-hidden="true">
       <div class="art-frame"></div>
-      <div class="art-strip"></div>
-      <div class="art-corner c-tl" set:html={CORNER}></div><div class="art-corner c-tr" set:html={CORNER}></div>
-      <div class="art-corner c-br" set:html={CORNER}></div><div class="art-corner c-bl" set:html={CORNER}></div>
-      <div class="art-mandala" set:html={MANDALA}></div>
-      <div class="art-piece art-peacock"><div set:html={PEACOCK}></div></div>
-      <div class="art-piece art-fish1"><div set:html={FISH}></div></div>
-      <div class="art-piece art-fish2"><div set:html={FISH}></div></div>
-      <div class="art-piece art-lotus"><div set:html={LOTUS}></div></div>
+      <div class="art-sky"></div>
+      <div class="art-tree" set:html={TREE}></div>
       <p class="art-caption"><b>हर पत्र, एक आवाज़</b><span>Every letter is a voice</span></p>
     </aside>
 

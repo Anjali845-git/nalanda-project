@@ -92,9 +92,9 @@ html.gate-wait body { visibility: hidden; }
 .door-r { right: 0; border-left: 3px solid var(--color-ink); }
 .door-l::before, .door-l::after { right: -1px; border-right: 0; }
 .door-r::before, .door-r::after { left: -1px; border-left: 0; }
-.door-art { position: absolute; top: 50%; width: min(88vmin, 780px); height: min(88vmin, 780px); margin-top: calc(min(88vmin, 780px) / -2); }
-.door-l .door-art { right: calc(min(88vmin, 780px) / -2); }
-.door-r .door-art { left: calc(min(88vmin, 780px) / -2); }
+.door-art { position: absolute; top: 0; bottom: 0; width: 100vw; }
+.door-l .door-art { left: 0; }
+.door-r .door-art { left: -50vw; }
 .door-art svg { width: 100%; height: 100%; display: block; }
 .knob { position: absolute; top: 50%; width: 22px; height: 22px; margin-top: -11px; border-radius: 50%; z-index: 2;
   background: radial-gradient(circle at 35% 30%, #FFE7A8, var(--color-saffron) 55%, #A9700B); box-shadow: 0 0 0 3px var(--color-ink), 0 4px 10px rgb(51 33 15 / .4); }
@@ -117,30 +117,17 @@ html.gate-wait body { visibility: hidden; }
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
 .art-frame { position: absolute; inset: 14px; border: 1.5px solid rgb(51 33 15 / .6); z-index: 4; pointer-events: none; }
 .art-frame::after { content: ""; position: absolute; inset: 7px; border: 1px solid rgb(195 83 45 / .65); }
-.art-strip { position: absolute; inset: 34px; z-index: 4; pointer-events: none; border: 5px solid transparent;
-  background: repeating-linear-gradient(90deg, rgb(195 83 45 / .4) 0 2px, transparent 2px 9px) top / 100% 5px no-repeat,
-              repeating-linear-gradient(90deg, rgb(44 75 143 / .38) 0 2px, transparent 2px 9px) bottom / 100% 5px no-repeat; }
 .art .d { stroke-dasharray: 1; stroke-dashoffset: 1; animation: art-draw 1.5s var(--sp-e, cubic-bezier(.16,1,.3,1)) calc(var(--d, 0s) * .75 + .15s) forwards; }
 .art .f { fill-opacity: var(--fo, 1); }
-.art .d.f { fill-opacity: var(--fo, 1); }
-.art-corner { position: absolute; z-index: 5; width: 92px; height: 92px; }
-.art-corner svg, .art-piece svg { width: 100%; height: auto; display: block; }
-.art-corner.c-tl { top: 24px; left: 24px; } .art-corner.c-tr { top: 24px; right: 24px; transform: rotate(90deg); }
-.art-corner.c-br { bottom: 24px; right: 24px; transform: rotate(180deg); } .art-corner.c-bl { bottom: 24px; left: 24px; transform: rotate(270deg); }
-.art-mandala { position: absolute; left: 50%; top: 47%; width: min(88%, 74vh); aspect-ratio: 1; transform: translate(-50%, -50%); z-index: 2; }
-.art-mandala svg { width: 100%; height: 100%; animation: art-rot 200s linear 2.5s infinite; }
-.art-piece { position: absolute; z-index: 3; opacity: 0; animation: art-fade .9s cubic-bezier(.16,1,.3,1) forwards; }
-.art-piece > div { animation: art-bob 8s ease-in-out infinite alternate; }
-.art-peacock { right: 7%; bottom: 13%; width: min(25%, 230px); animation-delay: 1.9s; }
-.art-fish1 { left: 8%; bottom: 14%; width: min(19%, 170px); animation-delay: 2.1s; }
-.art-fish2 { right: 9%; top: 15%; width: min(15%, 140px); animation-delay: 2.3s; transform: scaleX(-1); }
-.art-lotus { left: 8%; top: 16%; width: min(15%, 140px); animation-delay: 2.5s; }
+.art-sky { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(60% 45% at 50% 30%, rgb(233 162 27 / .16), transparent 70%); }
+.art-tree { position: absolute; inset: 4% 6% 18% 6%; z-index: 2; display: grid; place-items: center; }
+.art-tree svg { height: 100%; width: auto; max-width: 100%; }
 .art-caption { position: absolute; z-index: 6; left: 50%; bottom: 46px; transform: translateX(-50%); width: max-content; max-width: 78%; text-align: center;
   padding: 10px 22px; border-radius: 999px; background: rgb(251 243 221 / .96); border: 1px solid rgb(51 33 15 / .5);
   box-shadow: 0 0 0 3px var(--sp-parchment), 0 0 0 4px rgb(195 83 45 / .6); opacity: 0; animation: art-fade .9s cubic-bezier(.16,1,.3,1) 3s forwards; }
 .art-caption b { display: block; font-family: "Noto Serif Devanagari", serif; font-size: clamp(17px, 1.6vw, 23px); line-height: 1.5; color: var(--color-ink); }
 .art-caption span { font-family: var(--font-serif); font-style: italic; font-size: clamp(14px, 1.2vw, 17px); color: var(--color-madder); }
-@media (max-width: 1023px) { .art-peacock, .art-fish1, .art-fish2, .art-lotus, .art-caption, .art-strip { display: none; } .art-mandala { width: 150px; top: 50%; } .art-corner { width: 60px; height: 60px; } }
+@media (max-width: 1023px) { .art-caption { display: none; } .art-tree { inset: 3% 0; } }
 
 .login-side { position: relative; display: grid; place-items: center; padding: 56px 24px; border-left: 5px double rgb(51 33 15 / .45);
   background: radial-gradient(100% 70% at 50% 0%, #FBF4E2 0%, var(--color-paper) 45%, var(--color-paper-2) 100%); }
@@ -171,6 +158,6 @@ html.gate-wait body { visibility: hidden; }
 .login-btn:focus-visible { outline: 3px solid var(--color-saffron); outline-offset: 5px; }
 .login-btn::before { content: ""; position: absolute; inset: 0; background: linear-gradient(110deg, transparent 30%, rgb(255 255 255 / .22) 50%, transparent 70%); transform: translateX(-130%); animation: sp-sheen 4.2s ease 1.6s 3; }
 .login-note { margin-top: 26px; text-align: center; font-size: 15px; color: var(--color-ink-mute); }
-@media (prefers-reduced-motion: reduce) { .art .d { animation: none; stroke-dashoffset: 0; } .art-piece, .art-caption, .login-card { opacity: 1; animation: none; } .art-mandala svg { animation: none; } .login-rule { width: 120px; animation: none; } }
+@media (prefers-reduced-motion: reduce) { .art .d { animation: none; stroke-dashoffset: 0; } .art-caption, .login-card { opacity: 1; animation: none; } .login-rule { width: 120px; animation: none; } }
 @keyframes sp-sheen-text { from { background-position: 100% 0; } to { background-position: -200% 0; } }
 @keyframes sp-sheen { 0% { transform: translateX(-130%); } 55%, 100% { transform: translateX(130%); } }

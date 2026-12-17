@@ -1,6 +1,7 @@
 ---
 import "../styles/global.css";
-import { CORNER, MANDALA } from "../lib/motifs";
+import { CORNER } from "../lib/motifs";
+import { GATE } from "../lib/art";
 interface Props { title: string; app?: boolean; bare?: boolean }
 const { title, app = true, bare = false } = Astro.props;
 ---
@@ -49,8 +50,8 @@ const { title, app = true, bare = false } = Astro.props;
     )}
     <div id="nav-veil" class="nav-veil"></div>
     <div id="doors" class="doors ms-still" aria-hidden="true">
-      <div class="door door-l"><div class="door-art" set:html={MANDALA}></div><i class="knob"></i></div>
-      <div class="door door-r"><div class="door-art" set:html={MANDALA}></div><i class="knob"></i></div>
+      <div class="door door-l"><div class="door-art" set:html={GATE}></div><i class="knob"></i></div>
+      <div class="door door-r"><div class="door-art" set:html={GATE}></div><i class="knob"></i></div>
     </div>
     <p id="test-site" class="no-print hidden bg-madder px-4 py-2 text-center text-[15px] font-semibold text-[#FFF8EA]">परीक्षण साइट — असली पत्र या नाम न डालें · Test site: sample letters only</p>
     {app && (
