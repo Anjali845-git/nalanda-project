@@ -194,7 +194,7 @@ def gate() -> str:
     for i in range(12):          # a ring of lotus petals around the wheel
         a = i * math.pi / 6 + math.pi / 12
         px, py = cx + (R + 18) * math.cos(a), cy + (R + 18) * math.sin(a)
-        d = f"M{f(px)},{f(py)} Q{f(cx + (R + 40) * math.cos(a - .16))},{f(cy + (R + 40) * math.sin(a - .16))} {f(cx + (R + 58) * math.cos(a))},{f(cy + (R + 58) * math.sin(a))} Q{f(cx + (R + 40) * math.cos(a + .16))},{f(cy + (R + 40) * math.sin(a + .16))} {f(px)},{f(py)}Z"
+        d = f"M{f(px)},{f(py)} Q{f(cx + (R + 36) * math.cos(a - .07))},{f(cy + (R + 36) * math.sin(a - .07))} {f(cx + (R + 64) * math.cos(a))},{f(cy + (R + 64) * math.sin(a))} Q{f(cx + (R + 36) * math.cos(a + .07))},{f(cy + (R + 36) * math.sin(a + .07))} {f(px)},{f(py)}Z"
         e.append(path(d, INK, 1.2, IND if i % 2 else TER, .7, still=True))
     spokes, dots = [], []
     for i in range(24):
@@ -213,7 +213,12 @@ def gate() -> str:
     # a ribbon of lotuses under the wheel, and the stone steps
     for i, x in enumerate(range(360, 660, 40)):
         e.append(path(f"M{x},636 q-10,-18 0,-30 q10,12 0,30Z", INK, 1.4, TER if i % 2 else IND, .7, still=True))
-    for k in range(3):
+    for i, x in enumerate(range(340, 680, 68)):      # small niches with a lamp, like a gateway's lower panel
+        e.append(path(f"M{x},740 V706 A22,22 0 0 1 {x + 44},706 V740Z", INK, 1.6, IND, .18, still=True))
+        e.append(path(f"M{x + 22},724 q-6,-8 0,-16 q6,8 0,16Z", INK, 1, SAF, 1, still=True))
+    e.append(path("M240,690 H760", TER, 2.4, "none", still=True))
+    e.append(path("".join(f"M{x},690 l8,-9 l8,9" for x in range(240, 760, 16)), TER, 1.2, "none", still=True, extra=' stroke-opacity=".7"'))
+    for k in range(0):
         e.append(path(f"M{300 - 20 * k},{674 + k * 26} H{700 + 20 * k}", INK, 2, "none", still=True, extra=' stroke-opacity=".55"'))
     return f'<svg viewBox="0 0 {W} {H}" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">' + "".join(e) + "</svg>"
 

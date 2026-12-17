@@ -104,9 +104,9 @@ html.gate-wait body { visibility: hidden; }
 .door-l .knob { right: 14px; } .door-r .knob { left: 14px; }
 .doors.open .door-l { transform: rotateY(-106deg); filter: brightness(.55); }
 .doors.open .door-r { transform: rotateY(106deg); filter: brightness(.55); }
-/* a thin line of light down the middle as the doors part */
-.doors::after { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px; background: var(--color-saffron); box-shadow: 0 0 30px 10px rgb(233 162 27 / .6); opacity: 0; transition: opacity .5s ease; z-index: -1; }
-.doors.open::after { opacity: 1; }
+/* once apart, the doors fade away so nothing is left standing in the middle of the page */
+.doors.open { animation: doors-out .45s ease 1.25s forwards; }
+@keyframes doors-out { to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .doors, html.doors-shut .doors { display: none !important; } }
 @media print { .doors { display: none !important; } }
 
