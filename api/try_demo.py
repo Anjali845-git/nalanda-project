@@ -15,6 +15,39 @@ TRY = Path(os.environ.get("NGIS_TRY_DIR") or API / "data" / "try")
 PASSWORD = "nalanda123"   # local demo only; the server listens on this computer alone
 
 
+OLDER = [  # made-up letters from earlier months, so the map and charts have something to show
+    ("Hilsa", "ग्राम: कोरमा में सड़क टूटी है, गड्ढे हैं।"), ("Hilsa", "हैंडपंप खराब है, पानी नहीं आ रहा।"),
+    ("Hilsa", "राशन डीलर राशन नहीं दे रहा।"), ("Chandi", "ट्रांसफार्मर जल गया है, बिजली नहीं है।"),
+    ("Chandi", "वृद्धा पेंशन तीन महीने से नहीं मिली।"), ("Ekangarsarai", "सड़क पर पानी भर गया है, रास्ता बंद।"),
+    ("Ekangarsarai", "हैंडपंप खराब है, गाँव में पानी नहीं।"), ("Ekangarsarai", "स्कूल में शिक्षक नहीं आते।"),
+    ("Ekangarsarai", "राशन कार्ड नहीं बना।"), ("Islampur", "बिजली का खंभा गिरा है।"),
+    ("Islampur", "जमीन का दाखिल खारिज नहीं हो रहा।"), ("Karai Parsurai", "मनरेगा में काम नहीं मिला।"),
+    ("Parbalpur", "हैंडपंप खराब है।"), ("Tharthari", "अस्पताल में डॉक्टर नहीं हैं।"),
+    ("Tharthari", "सड़क की मरम्मत करवाएँ।"),
+]
+
+
+VILLAGES = ["कोरमा", "बेलदारी", "तेलमर", "सोहसराय", "नूरसराय", "दीपनगर", "मोहनपुर", "सरमेरा"]
+
+
+def _older_cases(db, unit, apply_text, assign_case_no) -> None:
+    from ngis import models as m
+    for n, (block, text) in enumerate(OLDER):
+        l = m.Letter(unit_id=unit.id, source="typed")
+        db.add(l)
+        db.flush()
+        apply_text(db, l, text)
+        assign_case_no(db, l)
+        l.state, l.block, l.needs_review = "ready", block, False
+        l.village = VILLAGES[n % len(VILLAGES)]
+        when = m.utcnow() - timedelta(days=12 + n * 11)
+        l.received_at = when
+        if n % 3:
+            l.status, l.resolved_at = "Resolved", when + timedelta(days=6 + n % 5)
+        else:
+            l.due_on = m.ist_date() + timedelta(days=20 + n)
+
+
 def main() -> None:
     if TRY.exists() and "--fresh" in sys.argv:
         shutil.rmtree(TRY)
@@ -39,6 +72,7 @@ def main() -> None:
         seed.fill(db, lambda _: PASSWORD)
         unit = db.scalar(select(m.Unit).where(m.Unit.code == "HLS"))
         sdo = db.scalar(select(m.User).where(m.User.username == "sdo.hilsa"))
+        _older_cases(db, unit, apply_text, assign_case_no)   # first, so the sample letters are the newest
         samples = json.loads((API / "samples" / "letters.json").read_text())
         made = []
         for n, s in enumerate(samples):
@@ -50,6 +84,7 @@ def main() -> None:
                 apply_text(db, l, s["text"])
             else:
                 l.state = "needs_text"   # for trying the one-tap filing
+            l.block = ["Hilsa", "Chandi", "Ekangarsarai", "Parbalpur", None, None][n % 6]
             made.append(l)
         officer = m.Officer(unit_id=unit.id, category="Roads / Sadak", name="नमूना अधिकारी",
                             designation="कार्यपालक अभियंता, ग्रामीण कार्य विभाग", email="sample@example.com")

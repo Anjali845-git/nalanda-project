@@ -3,13 +3,13 @@ from __future__ import annotations
 
 import time
 from collections import deque
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import llm, ocr
+from .. import geo, llm, ocr
 from .. import models as m
 from ..deps import Principal, get_db, require_role
 
@@ -83,3 +83,42 @@ def statement(month: str | None = Query(None, pattern=r"^20\d\d-(0[1-9]|1[0-2])$
         "received": received.get(u.id, 0), "resolved": resolved.get(u.id, 0),
         "ai": {k: ai.get(u.id, {}).get(k, 0) for k in ("read", "translate", "draft", "assist")},
     } for u in offices]}
+
+
+@router.get("/analytics")
+def analytics(p: Principal = Depends(require_role("admin", "sdo")), db: Session = Depends(get_db, scope="function")):
+    """The picture of the subdivision: where letters come from, where they go, how many per month."""
+    today = m.ist_date()
+    rows = db.execute(select(m.Letter.block, m.Letter.category, m.Letter.department, m.Letter.priority,
+                             m.Letter.status, m.Letter.due_on, m.Letter.received_at, m.Letter.resolved_at)
+                      .where(m.Letter.unit_id.in_(p.unit_ids), m.Letter.state == "ready")).all()
+    blocks = {b: {"block": b, "total": 0, "urgent": 0, "open": 0, "late": 0} for b in geo.HILSA_BLOCKS}
+    unplaced = 0
+    flow: dict[tuple[str, str], int] = {}
+    months: dict[str, dict[str, int]] = {}
+    ten_months_ago = (today.replace(day=1) - timedelta(days=1)).replace(day=1)
+    for block, cat, dept, prio, status, due, received, resolved in rows:
+        b = blocks.get(geo.canonical_block(block) or "")
+        if b is None:
+            unplaced += 1
+        else:
+            b["total"] += 1
+            b["urgent"] += prio == "High"
+            if status != "Resolved":
+                b["open"] += 1
+                b["late"] += bool(due and due < today)
+        if cat and dept:
+            flow[(cat, dept)] = flow.get((cat, dept), 0) + 1
+        r_date = (received + m.IST).date()
+        months.setdefault(r_date.strftime("%Y-%m"), {"received": 0, "resolved": 0})["received"] += 1
+        if resolved:
+            months.setdefault((resolved + m.IST).strftime("%Y-%m"), {"received": 0, "resolved": 0})["resolved"] += 1
+    last6 = []
+    y, mo = today.year, today.month
+    for _ in range(6):
+        last6.append(f"{y}-{mo:02d}")
+        y, mo = (y, mo - 1) if mo > 1 else (y - 1, 12)
+    return {"blocks": list(blocks.values()), "unplaced": unplaced,
+            "flow": [{"category": c, "department": d, "n": n} for (c, d), n in sorted(flow.items(), key=lambda kv: -kv[1])],
+            "months": [{"month": k, **months.get(k, {"received": 0, "resolved": 0})} for k in reversed(last6)],
+            "total": len(rows)}

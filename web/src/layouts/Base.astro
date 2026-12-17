@@ -1,5 +1,6 @@
 ---
 import "../styles/global.css";
+import { CORNER } from "../lib/motifs";
 interface Props { title: string; app?: boolean }
 const { title, app = true } = Astro.props;
 ---
@@ -11,20 +12,35 @@ const { title, app = true } = Astro.props;
     <meta name="theme-color" content="#F4E7C8" />
     <title>{title} · NGIS</title>
     <link rel="icon" href="/c/icon.svg" type="image/svg+xml" />
+    <script is:inline>
+      // Every visit starts at the welcome screen once; after "Enter Console" this stays quiet.
+      try { if (!sessionStorage.getItem("ngis-entered")) location.replace("/welcome/"); } catch (e) {}
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Mukta:wght@400;500;600;700&display=swap" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Noto+Serif+Devanagari:wght@400;700&family=Mukta:wght@400;500;600;700&display=swap" />
   </head>
-  <body>
+  <body data-app={app ? "" : undefined}>
+    <div class="tricolor no-print"></div>
+    <div class="ms-frame no-print" aria-hidden="true"></div>
+    <div class="ms-still no-print" aria-hidden="true">
+      <div class="ms-corner ms-c-tl" set:html={CORNER}></div><div class="ms-corner ms-c-tr" set:html={CORNER}></div>
+      <div class="ms-corner ms-c-br" set:html={CORNER}></div><div class="ms-corner ms-c-bl" set:html={CORNER}></div>
+    </div>
+    <div id="nav-veil" class="nav-veil"></div>
     <p id="test-site" class="no-print hidden bg-madder px-4 py-2 text-center text-[15px] font-semibold text-[#FFF8EA]">परीक्षण साइट — असली पत्र या नाम न डालें · Test site: sample letters only</p>
     {app && (
       <header class="sticky top-0 z-30 border-b border-hair bg-parchment/90 backdrop-blur">
         <div class="mx-auto flex h-16 max-w-6xl items-center gap-4 px-4 sm:px-6">
-          <a href="/" class="flex items-baseline gap-2" aria-label="Home">
-            <span class="font-serif text-2xl leading-none text-ink">नालंदा</span>
-            <span class="text-sm font-bold tracking-[.18em] text-terracotta">NGIS</span>
+          <a href="/" class="flex items-center gap-3" aria-label="Home">
+            <span class="mast-seal" aria-hidden="true">☸</span>
+            <span class="flex items-baseline gap-2">
+              <span class="font-serif text-2xl leading-none text-ink">नालंदा</span>
+              <span class="text-sm font-bold tracking-[.18em] text-terracotta">NGIS</span>
+            </span>
           </a>
           <span id="office-name" class="hidden truncate text-ink-mute sm:inline"></span>
+          <span class="live-pill hidden lg:inline-flex" data-raw><i></i>LIVE · <span id="clock"></span> IST</span>
           <div class="ml-auto flex items-center gap-2">
             <button type="button" data-lang-toggle data-raw class="btn-quiet !min-h-10 !px-3 text-[15px]">English</button>
             <a href="/cases/" class="btn-quiet hidden !min-h-10 !px-3 text-[15px] sm:inline-flex">🔍 खोजें</a>
@@ -36,6 +52,8 @@ const { title, app = true } = Astro.props;
                 <a class="block rounded-lg px-3 py-2.5 hover:bg-paper-2" href="/cases/">📚 सभी मामले · All cases</a>
                 <a class="block rounded-lg px-3 py-2.5 hover:bg-paper-2" href="/team/">👥 टीम और फ़ोन · Team</a>
                 <a class="block rounded-lg px-3 py-2.5 hover:bg-paper-2" href="/departments/">🏛 विभाग · Departments</a>
+                <a data-senior class="hidden rounded-lg px-3 py-2.5 hover:bg-paper-2" href="/analytics/">📊 विश्लेषण · Analytics</a>
+                <a class="block rounded-lg px-3 py-2.5 hover:bg-paper-2" href="/schemes/">📜 योजनाएँ · Schemes</a>
                 <a class="block rounded-lg px-3 py-2.5 hover:bg-paper-2" href="/rules/">📖 नियम पूछें · Rules</a>
                 <a data-senior class="hidden rounded-lg px-3 py-2.5 hover:bg-paper-2" href="/settings/">⚙ दफ़्तर के नियम · Office settings</a>
                 <a data-senior class="hidden rounded-lg px-3 py-2.5 hover:bg-paper-2" href="/status/">🩺 सब ठीक है? · Status</a>
@@ -57,6 +75,20 @@ const { title, app = true } = Astro.props;
     <script>
       import { start } from "../lib/i18n";
       start();
+      // the dip to ink between screens
+      const veil = document.getElementById("nav-veil")!;
+      addEventListener("pageshow", () => veil.classList.remove("on"));
+      document.addEventListener("click", (e) => {
+        const a = (e.target as Element).closest("a");
+        if (!a || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || a.target || a.hasAttribute("download")) return;
+        const u = new URL(a.href, location.href);
+        if (u.origin !== location.origin || (u.pathname === location.pathname && u.search === location.search) || u.pathname.startsWith("/api/")) return;
+        e.preventDefault();
+        veil.classList.add("on");
+        setTimeout(() => (location.href = a.href), 200);
+      });
+      const tick = () => { const c = document.getElementById("clock"); if (c) c.textContent = new Date().toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }); };
+      tick(); setInterval(tick, 20000);
     </script>
     <script>
       fetch("/api/health").then((r) => r.json())

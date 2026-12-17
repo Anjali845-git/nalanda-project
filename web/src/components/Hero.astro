@@ -1,0 +1,16 @@
+---
+interface Props { hi: string; en: string; sub?: string; kicker?: string; image?: string; tall?: boolean }
+const { hi, en, sub, kicker, image = "nalanda_monument", tall = false } = Astro.props;
+---
+<section class="hero mb-6" style={`--hero-h:${tall ? "290px" : "210px"}`} aria-label={en}>
+  <div class="hero-bg" style={`background-image:url(/heroes/${image}.jpg)`}></div>
+  <div class="hero-over">
+    <div>
+      {kicker && <div class="hero-kicker"><i></i>{kicker}</div>}
+      <span class="hero-hi">{hi}</span>
+      <h1>{en}</h1>
+      <div class="hero-rule"></div>
+      {sub && <p>{sub}</p>}
+    </div>
+  </div>
+</section>

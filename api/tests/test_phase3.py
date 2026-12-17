@@ -376,3 +376,14 @@ def test_statement_counts_one_months_use_per_office():
     assert {o["code"] for o in login("admin").get("/api/statement").json()["offices"]} == {"HLS", "RJG"}
     assert login("clerk.hilsa").get("/api/statement").status_code == 403
     assert c.get("/api/statement?month=nonsense").status_code == 422
+
+
+def test_analytics_counts_by_block():
+    from ngis import geo
+    assert geo.canonical_block("हिलसा प्रखंड") == "Hilsa"
+    assert geo.canonical_block("Karai Parsurai block") == "Karai Parsurai"
+    assert geo.canonical_block("Patna") is None
+    assert login("clerk.hilsa").get("/api/analytics").status_code == 403
+    body = login("sdo.hilsa").get("/api/analytics").json()
+    assert [b["block"] for b in body["blocks"]] == geo.HILSA_BLOCKS
+    assert len(body["months"]) == 6 and "flow" in body and "unplaced" in body

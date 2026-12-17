@@ -1,0 +1,31 @@
+---
+import Base from "../../layouts/Base.astro";
+import Hero from "../../components/Hero.astro";
+---
+<Base title="योजनाएँ">
+  <Hero hi="योजना बुद्धिमत्ता" en="Scheme Intelligence" kicker="योजना मानचित्रण · Programme registry" sub="हर श्रेणी की केंद्रीय और बिहार की योजनाएँ, किसे लिखना है, और मामला ऊपर कैसे जाएगा।" image="nalanda_ruins" />
+  <div id="grid" class="grid gap-5 md:grid-cols-2 xl:grid-cols-3"></div>
+
+  <script>
+    import schemes from "../../lib/schemes.json";
+    import { catEn, catHi, esc } from "../../lib/api";
+    type S = { department: string; icon: string; jurisdiction: string; central_schemes: string[]; bihar_schemes: string[]; prashan_to?: string[] };
+    document.getElementById("grid")!.innerHTML = Object.entries(schemes as Record<string, S>).map(([cat, d]) => `
+      <article class="card overflow-hidden">
+        <header class="flex items-center gap-3 border-b border-hair bg-paper-2 p-4">
+          <span class="text-3xl" aria-hidden="true">${d.icon}</span>
+          <div class="min-w-0">
+            <h2 class="text-lg font-bold">${esc(catHi(cat))} ${catEn(cat) ? `<span class="font-normal text-ink-mute">· ${esc(catEn(cat))}</span>` : ""}</h2>
+            <p class="truncate text-sm text-ink-mute" data-raw>${esc(d.department)}</p>
+          </div>
+        </header>
+        <div class="space-y-3 p-4 text-[15px]">
+          ${d.central_schemes?.length ? `<div><div class="label">केंद्रीय · Central</div><ul class="mt-1 space-y-1" data-raw>${d.central_schemes.map((s) => `<li class="rounded-md border-l-4 border-indigo bg-indigo/5 px-2 py-1">${esc(s)}</li>`).join("")}</ul></div>` : ""}
+          ${d.bihar_schemes?.length ? `<div><div class="label">बिहार · Bihar</div><ul class="mt-1 space-y-1" data-raw>${d.bihar_schemes.map((s) => `<li class="rounded-md border-l-4 border-terracotta bg-terracotta/5 px-2 py-1">${esc(s)}</li>`).join("")}</ul></div>` : ""}
+          ${d.prashan_to?.length ? `<div><div class="label">प्रश्न किससे · Raise with</div><div class="mt-1 flex flex-wrap gap-1.5" data-raw>${d.prashan_to.map((s) => `<span class="chip bg-saffron/20 text-ink">${esc(s)}</span>`).join("")}</div></div>` : ""}
+          <div><div class="label">ऊपर कैसे जाएगा · Escalation</div>
+            <ol class="mt-1 flex flex-wrap items-center gap-1 text-sm" data-raw>${d.jurisdiction.split(" ➔ ").map((j) => `<li class="rounded-full border border-hair bg-paper px-2.5 py-0.5">${esc(j)}</li>`).join('<li aria-hidden="true" class="text-ink-mute">›</li>')}</ol></div>
+        </div>
+      </article>`).join("");
+  </script>
+</Base>

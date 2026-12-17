@@ -1,11 +1,21 @@
 ---
 import Base from "../layouts/Base.astro";
+import Hero from "../components/Hero.astro";
 ---
 <Base title="आज">
+  <Hero hi="हिलसा अनुमंडल" en="Today's Brief" kicker="आज का सार · Est. 427 CE" sub="आज क्या करना है, कौन-सा मामला देर में है, और कहाँ नज़र चाहिए।" image="nalanda_monument" tall />
   <!-- Greeting -->
   <section class="animate-rise">
     <p id="today" class="label"></p>
     <h1 class="mt-1 font-serif text-4xl leading-tight sm:text-5xl">नमस्ते<span id="hello-name"></span> 🙏</h1>
+  </section>
+
+  <!-- Numbers at a glance -->
+  <section class="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Numbers">
+    <div class="card relative overflow-hidden p-4"><span class="absolute inset-y-0 left-0 w-1 bg-indigo"></span><div class="label">आज नए · New today</div><div id="k-new" class="mt-1 font-serif text-4xl"><span class="count" style="--to:0"></span></div></div>
+    <div class="card relative overflow-hidden p-4"><span class="absolute inset-y-0 left-0 w-1 bg-saffron"></span><div class="label">खुले · Open</div><div id="k-open" class="mt-1 font-serif text-4xl"><span class="count" style="--to:0"></span></div></div>
+    <div class="card relative overflow-hidden p-4"><span class="absolute inset-y-0 left-0 w-1 bg-madder"></span><div class="label">देर से · Late</div><div id="k-late" class="mt-1 font-serif text-4xl text-madder"><span class="count" style="--to:0"></span></div></div>
+    <div class="card relative overflow-hidden p-4"><span class="absolute inset-y-0 left-0 w-1 bg-leaf"></span><div class="label">निपटे (30 दिन) · Resolved</div><div id="k-done" class="mt-1 font-serif text-4xl text-leaf"><span class="count" style="--to:0"></span></div></div>
   </section>
 
   <!-- The two big things. Everything else is one step deeper. -->
@@ -124,7 +134,7 @@ import Base from "../layouts/Base.astro";
 
     const $ = (id: string) => document.getElementById(id)!;
     $("today").textContent = new Date().toLocaleDateString(document.documentElement.lang === "en" || localStorage.getItem("ngis-lang") === "en" ? "en-IN" : "hi-IN", { weekday: "long", day: "numeric", month: "long" });
-    getMe().then((me) => ($("hello-name").textContent = `, ${me.name}`));
+    getMe().then((me) => ($("hello-name").textContent = `, ${me.name}`)).catch(() => {});
 
     // ---------------- data
     const seen = new Set<number>();
@@ -143,6 +153,10 @@ import Base from "../layouts/Base.astro";
         $("escalated").classList.toggle("hidden", !rows.length);
         $("escalated-list").innerHTML = rows.map((l) => letterRow(l)).join("");
       }).catch(() => {});
+      for (const [id, v] of [["k-new", s.today_new], ["k-open", s.open], ["k-late", s.overdue], ["k-done", s.resolved_30d]] as const) {
+        const el = document.querySelector<HTMLElement>(`#${id} .count`)!;
+        if (el.style.getPropertyValue("--to") !== String(v)) { el.style.setProperty("--to", String(v)); el.style.animation = "none"; void el.offsetWidth; el.style.animation = ""; }
+      }
       const due = s.overdue + s.due_soon;
       $("work-count").textContent = due ? `(${due})` : "";
       $("work-sub").textContent = s.overdue

@@ -1,0 +1,127 @@
+{
+ "Water / Jal": {
+  "department": "Public Health Engineering Dept. (PHED)",
+  "icon": "💧",
+  "jurisdiction": "Ward Implementation Committee ➔ Panchayat Secretary ➔ Junior Engineer (PHED)",
+  "central_schemes": [
+   "Jal Jeevan Mission (JJM)",
+   "National Rural Drinking Water Programme"
+  ],
+  "bihar_schemes": [
+   "Mukhyamantri Nishchay Har Ghar Nal-Ka-Jal Yojana",
+   "Saat Nischay Part 1 & 2"
+  ]
+ },
+ "Roads / Sadak": {
+  "department": "Rural Works Dept. (RWD) / Local Urban Body",
+  "icon": "🛣️",
+  "jurisdiction": "Gram Panchayat ➔ Block Assistant Engineer ➔ Executive Engineer (RWD)",
+  "central_schemes": [
+   "Pradhan Mantri Gram Sadak Yojana (PMGSY)"
+  ],
+  "bihar_schemes": [
+   "Mukhyamantri Gram Sampark Yojana (MMGSY)",
+   "Ghar Tak Pakki Gali-Nali Nishchay"
+  ]
+ },
+ "Ration / PDS": {
+  "department": "Food and Consumer Protection Dept.",
+  "icon": "🌾",
+  "jurisdiction": "Fair Price Shop (FPS) Dealer ➔ Block Supply Officer (BSO) ➔ Sub-Divisional Officer (SDO)",
+  "central_schemes": [
+   "Pradhan Mantri Garib Kalyan Anna Yojana (PMGKAY)",
+   "National Food Security Act (NFSA)"
+  ],
+  "bihar_schemes": [
+   "Bihar State PDS Rules",
+   "SFC Doorstep Delivery Scheme"
+  ]
+ },
+ "Land / Bhumi": {
+  "department": "Revenue and Land Reforms Dept.",
+  "icon": "🏡",
+  "jurisdiction": "Revenue Karamchari ➔ Circle Inspector ➔ Circle Officer (CO) ➔ DCLR",
+  "central_schemes": [
+   "SVAMITVA Scheme (Property Cards)",
+   "Digital India Land Records Modernization (DILRMP)"
+  ],
+  "bihar_schemes": [
+   "Mukhyamantri Vas Sthal Kray Yojana",
+   "Bihar Land Mutation Rules"
+  ]
+ },
+ "Health / Swasthya": {
+  "department": "Health Dept. / Civil Surgeon Office",
+  "icon": "🏥",
+  "jurisdiction": "ASHA/ANM Worker ➔ PHC Medical Officer ➔ In-Charge Medical Officer ➔ Civil Surgeon",
+  "central_schemes": [
+   "Ayushman Bharat Pradhan Mantri Jan Arogya Yojana (PM-JAY)",
+   "National Health Mission (NHM)"
+  ],
+  "bihar_schemes": [
+   "Mukhyamantri Chikitsa Sahayata Kosh",
+   "Bihar Health Road Map Initiatives"
+  ]
+ },
+ "Electricity / Bijli": {
+  "department": "BSPHCL (South Bihar Power Distribution Co.)",
+  "icon": "⚡",
+  "jurisdiction": "Line Man ➔ Junior Engineer (JE, Electrical) ➔ Assistant Engineer (AE, Electricity)",
+  "central_schemes": [
+   "Revamped Distribution Sector Scheme (RDSS)",
+   "Deen Dayal Upadhyaya Gram Jyoti Yojana"
+  ],
+  "bihar_schemes": [
+   "Har Ghar Bijli Nishchay Yojana",
+   "Mukhyamantri Vidyut Upbhokta Sahayata Scheme"
+  ]
+ },
+ "Education / Shiksha": {
+  "department": "Education Dept. / District Education Officer",
+  "icon": "📚",
+  "jurisdiction": "School Headmaster ➔ Block Education Officer (BEO) ➔ District Education Officer (DEO)",
+  "central_schemes": [
+   "Samagra Shiksha Abhiyan",
+   "Pradhan Mantri Poshan Shakti Nirman (PM-POSHAN / MDM)"
+  ],
+  "bihar_schemes": [
+   "Mukhyamantri Balak/Balika Cycle + Uniform Yojana",
+   "Saat Nischay Student Credit Card"
+  ]
+ },
+ "MGNREGA / Rozgar": {
+  "department": "Rural Development Dept. (Block BDO Office)",
+  "icon": "👷",
+  "jurisdiction": "Panchayat Rozgar Sevak (PRS) ➔ Program Officer (PO) ➔ Block Development Officer (BDO)",
+  "central_schemes": [
+   "Mahatma Gandhi National Rural Employment Guarantee Act (MGNREGA)"
+  ],
+  "bihar_schemes": [
+   "Jal-Jeevan-Hariyali Mission (MGNREGA convergence link)",
+   "Saat Nischay Yuva Shakti"
+  ]
+ },
+ "Pension / Samajik Suraksha": {
+  "department": "Social Welfare Dept.",
+  "icon": "👴",
+  "jurisdiction": "Panchayat Secretary ➔ Block Social Security Officer (BSSO) ➔ District Social Security Cell",
+  "central_schemes": [
+   "National Social Assistance Programme (NSAP) — Indira Gandhi Old Age/Widow Pension"
+  ],
+  "bihar_schemes": [
+   "Mukhyamantri Vridhajan Pension Yojana (MVPY)",
+   "Laxmibai Social Security Pension"
+  ]
+ },
+ "Other / Anya": {
+  "department": "General Administration / SDO Office",
+  "icon": "📄",
+  "jurisdiction": "Block Development Officer (BDO) ➔ Sub-Divisional Officer (SDO) ➔ District Magistrate (DM)",
+  "central_schemes": [
+   "Public Grievance Redressal Portal (CPGRAMS)"
+  ],
+  "bihar_schemes": [
+   "Bihar Right to Public Grievance Redressal Act (BPGRA)"
+  ]
+ }
+}

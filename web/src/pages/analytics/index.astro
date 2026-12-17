@@ -1,0 +1,184 @@
+---
+import Base from "../../layouts/Base.astro";
+import Hero from "../../components/Hero.astro";
+---
+<Base title="विश्लेषण">
+  <Hero hi="विश्लेषण" en="Analytics" kicker="हिलसा अनुमंडल · Heatmap" sub="शिकायतें कहाँ से आ रही हैं, किस विभाग को जा रही हैं, और हर महीने कितनी निपटीं।" image="rajgir" />
+
+  <section class="card p-4 sm:p-6">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h2 class="text-xl font-bold">प्रखंड नक्शा <span class="font-normal text-ink-mute">· Block map</span></h2>
+      <div id="metric" class="flex flex-wrap gap-2" role="tablist" aria-label="Show"></div>
+    </div>
+    <p class="mt-1 text-[15px] text-ink-mute">किसी प्रखंड पर क्लिक करें — उसके मामले नीचे दिखेंगे।</p>
+    <div class="mt-4 grid gap-6 lg:grid-cols-[1.1fr_.9fr]">
+      <div>
+        <svg id="map" viewBox="0 0 600 520" class="w-full" role="img" aria-label="Map of Hilsa subdivision blocks"></svg>
+        <div class="mt-2 flex items-center gap-2 text-sm text-ink-mute" data-raw><span id="lo">0</span><span class="h-2 w-40 rounded-full" style="background:linear-gradient(90deg,#EFE2C2,#C3532D,#93312B)"></span><span id="hi">0</span></div>
+      </div>
+      <div>
+        <div id="block-table" class="space-y-1.5"></div>
+        <p id="unplaced" class="mt-3 hidden text-sm text-ink-mute"></p>
+      </div>
+    </div>
+    <div id="detail" class="mt-6 hidden border-t border-hair pt-4"></div>
+  </section>
+
+  <section class="card mt-6 p-4 sm:p-6">
+    <h2 class="text-xl font-bold">शिकायत से विभाग तक <span class="font-normal text-ink-mute">· Where letters go</span></h2>
+    <div id="flow" class="mt-4 overflow-x-auto"></div>
+  </section>
+
+  <section class="card mt-6 p-4 sm:p-6">
+    <h2 class="text-xl font-bold">हर महीने <span class="font-normal text-ink-mute">· Month by month</span></h2>
+    <div class="mt-1 flex gap-4 text-sm text-ink-dim"><span><i class="mr-1 inline-block size-3 rounded-sm bg-indigo"></i>आए · received</span><span><i class="mr-1 inline-block size-3 rounded-sm bg-leaf"></i>निपटे · resolved</span></div>
+    <svg id="months" viewBox="0 0 600 220" class="mt-3 w-full" role="img" aria-label="Letters received and resolved per month"></svg>
+  </section>
+
+  <script>
+    import { api, catHi, esc, fmtDate, type Letter } from "../../lib/api";
+    import { isEn } from "../../lib/i18n";
+    type B = { block: string; total: number; urgent: number; open: number; late: number };
+    type A = { blocks: B[]; unplaced: number; flow: { category: string; department: string; n: number }[]; months: { month: string; received: number; resolved: number }[]; total: number };
+    const NS = "http://www.w3.org/2000/svg";
+    const $ = (id: string) => document.getElementById(id)!;
+    const el = (tag: string, attrs: Record<string, string | number>, parent?: Element, text?: string) => {
+      const e = document.createElementNS(NS, tag);
+      for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
+      if (text !== undefined) e.textContent = text;
+      parent?.appendChild(e); return e;
+    };
+    const METRICS: [keyof B, string][] = [["total", "कुल · All"], ["urgent", "ज़रूरी · Urgent"], ["open", "खुले · Open"], ["late", "देर से · Late"]];
+    const HI_BLOCK: Record<string, string> = { Hilsa: "हिलसा", Chandi: "चंडी", Ekangarsarai: "एकंगरसराय", Islampur: "इस्लामपुर", "Karai Parsurai": "करायपरसुराय", Parbalpur: "परबलपुर", Tharthari: "थरथरी" };
+    const bname = (b: string) => (isEn ? b : HI_BLOCK[b] ?? b);
+    const shade = (t: number) => {   // parchment → terracotta → madder
+      const lerp = (a: number[], b: number[], u: number) => a.map((x, i) => Math.round(x + (b[i] - x) * u));
+      const c = t < .5 ? lerp([239, 226, 194], [195, 83, 45], t * 2) : lerp([195, 83, 45], [147, 49, 43], (t - .5) * 2);
+      return `rgb(${c.join(",")})`;
+    };
+
+    Promise.all([api<A>("/api/analytics"), fetch("/geo/hilsa-blocks.json").then((r) => r.json())]).then(([a, geo]) => {
+      let metric: keyof B = "total", picked = "";
+      const byName = Object.fromEntries(a.blocks.map((b) => [b.block, b]));
+
+      // ── project the boundary lines to the page
+      const rings: { name: string; paths: number[][][] }[] = geo.features.map((f: any) => ({
+        name: f.properties.Block,
+        paths: f.geometry.type === "Polygon" ? [f.geometry.coordinates[0]] : f.geometry.coordinates.map((p: any) => p[0]),
+      }));
+      const all = rings.flatMap((r) => r.paths.flat());
+      const lons = all.map((p) => p[0]), lats = all.map((p) => p[1]);
+      const [x0, x1, y0, y1] = [Math.min(...lons), Math.max(...lons), Math.min(...lats), Math.max(...lats)];
+      const k = Math.cos(((y0 + y1) / 2) * Math.PI / 180);
+      const scale = Math.min(560 / ((x1 - x0) * k), 480 / (y1 - y0));
+      const ox = (600 - (x1 - x0) * k * scale) / 2, oy = (520 - (y1 - y0) * scale) / 2;
+      const P = (p: number[]) => [ox + (p[0] - x0) * k * scale, oy + (y1 - p[1]) * scale];
+      const centre = (paths: number[][][]) => {
+        const biggest = paths.reduce((m, p) => (p.length > m.length ? p : m));
+        const pts = biggest.map(P);
+        return [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
+      };
+
+      const svg = $("map");
+      function drawMap() {
+        svg.innerHTML = "";
+        const max = Math.max(1, ...a.blocks.map((b) => b[metric] as number));
+        $("hi").textContent = String(max);
+        for (const r of rings) {
+          const b = byName[r.name]; const v = b ? (b[metric] as number) : 0;
+          const d = r.paths.map((ring) => "M" + ring.map((p) => P(p).map((n) => n.toFixed(1)).join(",")).join("L") + "Z").join("");
+          const path = el("path", { d, fill: shade(v / max), stroke: "rgba(51,33,15,.55)", "stroke-width": r.name === picked ? 3 : 1.2, "stroke-linejoin": "round", tabindex: 0, role: "button",
+            "aria-label": `${r.name}: ${v}`, style: "cursor:pointer;transition:fill .3s" }, svg);
+          el("title", {}, path, `${bname(r.name)} — ${v}`);
+          const pick = () => { picked = r.name; drawMap(); drawTable(); showBlock(r.name); };
+          path.addEventListener("click", pick);
+          path.addEventListener("keydown", (e) => { if ((e as KeyboardEvent).key === "Enter" || (e as KeyboardEvent).key === " ") { e.preventDefault(); pick(); } });
+        }
+        for (const r of rings) {
+          const [cx, cy] = centre(r.paths), v = byName[r.name]?.[metric] as number ?? 0;
+          el("text", { x: cx, y: cy - 2, "text-anchor": "middle", "font-size": 13, "font-weight": 700, fill: v / max > .55 ? "#FFF8EA" : "#33210F", "pointer-events": "none" }, svg, bname(r.name));
+          el("text", { x: cx, y: cy + 17, "text-anchor": "middle", "font-size": 17, "font-family": "Instrument Serif, serif", fill: v / max > .55 ? "#FFF8EA" : "#93312B", "pointer-events": "none" }, svg, String(v));
+        }
+      }
+      function drawMetrics() {
+        $("metric").innerHTML = METRICS.map(([key, label]) => `<button role="tab" aria-selected="${key === metric}" data-m="${key}" class="${key === metric ? "btn-primary" : "btn-quiet"} !min-h-10 !px-3 text-[15px]">${label}</button>`).join("");
+        $("metric").querySelectorAll("button").forEach((btn) => btn.addEventListener("click", () => { metric = (btn as HTMLElement).dataset.m as keyof B; drawMetrics(); drawMap(); drawTable(); }));
+      }
+      function drawTable() {
+        const rows = [...a.blocks].sort((x, y) => (y[metric] as number) - (x[metric] as number));
+        const max = Math.max(1, ...rows.map((r) => r[metric] as number));
+        $("block-table").innerHTML = rows.map((b) => `
+          <button data-b="${b.block}" class="flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left hover:bg-paper-2 ${b.block === picked ? "bg-paper-2" : ""}">
+            <span class="w-28 shrink-0 font-semibold">${esc(bname(b.block))}</span>
+            <span class="h-3 flex-1 overflow-hidden rounded-full bg-ink/10"><span class="block h-full rounded-full" style="width:${((b[metric] as number) / max) * 100}%;background:${shade(.7)}"></span></span>
+            <span class="w-8 text-right font-bold">${b[metric]}</span>
+          </button>`).join("");
+        $("block-table").querySelectorAll("button").forEach((btn) => btn.addEventListener("click", () => { picked = (btn as HTMLElement).dataset.b!; drawMap(); drawTable(); showBlock(picked); }));
+        const u = $("unplaced");
+        u.classList.toggle("hidden", !a.unplaced);
+        u.textContent = a.unplaced ? `${a.unplaced} पत्रों में प्रखंड नहीं लिखा · ${a.unplaced} letters name no block` : "";
+      }
+      async function showBlock(name: string) {
+        const d = $("detail"); d.classList.remove("hidden");
+        d.innerHTML = `<p class="text-center"><span class="spinner"></span></p>`;
+        const rows = await api<Letter[]>(`/api/letters?view=all&limit=50&q=${encodeURIComponent(name)}`);
+        d.innerHTML = `<h3 class="text-lg font-bold">प्रखंड विवरण <span class="font-normal text-ink-mute">· ${esc(bname(name))}</span></h3>` + (rows.length ? `<div class="mt-2 divide-y divide-hair">${rows.map((l) => `
+          <a href="/case/?id=${l.id}" class="flex flex-wrap items-center gap-2 py-2 hover:bg-paper-2">
+            <span class="font-semibold">${esc(catHi(l.category))}</span>
+            <span class="text-ink-mute">${esc(l.village ?? "")}</span>
+            ${l.priority === "High" ? `<span class="chip bg-madder/10 text-madder">ज़रूरी</span>` : ""}
+            <span class="ml-auto text-sm text-ink-mute">${esc(l.case_no ?? "")} · ${esc(fmtDate(l.received_at))}</span>
+          </a>`).join("")}</div>` : `<p class="mt-2 text-ink-mute">—</p>`);
+      }
+
+      // ── where letters go: category → department
+      (function flow() {
+        const cats = [...new Set(a.flow.map((f) => f.category))], depts = [...new Set(a.flow.map((f) => f.department))];
+        if (!cats.length) { $("flow").innerHTML = `<p class="text-ink-mute">—</p>`; return; }
+        const sum = (key: "category" | "department", v: string) => a.flow.filter((f) => f[key] === v).reduce((s, f) => s + f.n, 0);
+        const total = a.flow.reduce((s, f) => s + f.n, 0), H = 360, pad = 10, W = 900, nodeW = 14, lx = 170, rx = W - 330;
+        const unit = (H - pad * (Math.max(cats.length, depts.length) - 1)) / total;
+        const PAL = ["#C3532D", "#2C4B8F", "#4F7C3A", "#E9A21B", "#93312B", "#7a6a55", "#33210F", "#b8742a", "#5a7fb5", "#8f9f4a"];
+        const svgf = el("svg", { viewBox: `0 0 ${W} ${H + 10}`, class: "min-w-[640px] w-full", role: "img", "aria-label": "Letters from category to department" });
+        let ly = 0; const lpos: Record<string, { y: number; used: number }> = {};
+        cats.forEach((c) => { lpos[c] = { y: ly, used: 0 }; ly += sum("category", c) * unit + pad; });
+        let ry = 0; const rpos: Record<string, { y: number; used: number }> = {};
+        depts.forEach((d) => { rpos[d] = { y: ry, used: 0 }; ry += sum("department", d) * unit + pad; });
+        a.flow.forEach((f) => {
+          const h = f.n * unit, l = lpos[f.category], r = rpos[f.department];
+          const y1 = l.y + l.used, y2 = r.y + r.used; l.used += h; r.used += h;
+          const x1 = lx + nodeW, x2 = rx, mid = (x1 + x2) / 2;
+          const p = el("path", { d: `M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2} L${x2},${y2 + h} C${mid},${y2 + h} ${mid},${y1 + h} ${x1},${y1 + h}Z`,
+            fill: PAL[cats.indexOf(f.category) % PAL.length], "fill-opacity": .38 }, svgf);
+          el("title", {}, p, `${catHi(f.category)} → ${f.department}: ${f.n}`);
+        });
+        cats.forEach((c, i) => { const h = sum("category", c) * unit;
+          el("rect", { x: lx, y: lpos[c].y, width: nodeW, height: h, fill: PAL[i % PAL.length], rx: 3 }, svgf);
+          el("text", { x: lx - 8, y: lpos[c].y + h / 2 + 5, "text-anchor": "end", "font-size": 14, fill: "#33210F" }, svgf, `${catHi(c)} · ${sum("category", c)}`); });
+        depts.forEach((d) => { const h = sum("department", d) * unit;
+          el("rect", { x: rx, y: rpos[d].y, width: nodeW, height: h, fill: "#33210F", rx: 3 }, svgf);
+          el("text", { x: rx + nodeW + 8, y: rpos[d].y + h / 2 + 5, "font-size": 13, fill: "#33210F" }, svgf, `${d.split("(")[0].trim().slice(0, 44)} · ${sum("department", d)}`); });
+        $("flow").appendChild(svgf);
+      })();
+
+      // ── month by month
+      (function months() {
+        const s = $("months"), max = Math.max(1, ...a.months.flatMap((m) => [m.received, m.resolved])), base = 185, top = 20, bw = 30, step = 100;
+        el("line", { x1: 20, x2: 590, y1: base, y2: base, stroke: "rgba(51,33,15,.3)" }, s);
+        a.months.forEach((m, i) => {
+          const x = 45 + i * step;
+          const h1 = ((base - top) * m.received) / max, h2 = ((base - top) * m.resolved) / max;
+          el("rect", { x, y: base - h1, width: bw, height: h1, fill: "#2C4B8F", rx: 3 }, s);
+          el("rect", { x: x + bw + 4, y: base - h2, width: bw, height: h2, fill: "#4F7C3A", rx: 3 }, s);
+          el("text", { x: x + bw / 2, y: base - h1 - 5, "text-anchor": "middle", "font-size": 12, fill: "#33210F" }, s, String(m.received));
+          el("text", { x: x + bw + 4 + bw / 2, y: base - h2 - 5, "text-anchor": "middle", "font-size": 12, fill: "#33210F" }, s, String(m.resolved));
+          const [yy, mm] = m.month.split("-").map(Number);
+          el("text", { x: x + bw + 2, y: base + 20, "text-anchor": "middle", "font-size": 13, fill: "rgba(51,33,15,.7)" }, s,
+            new Date(yy, mm - 1, 1).toLocaleDateString(isEn ? "en-IN" : "hi-IN", { month: "short" }));
+        });
+      })();
+
+      drawMetrics(); drawMap(); drawTable();
+    }).catch((e) => { document.querySelector("main")!.insertAdjacentHTML("beforeend", `<p class="card mt-6 p-8 text-center">${esc(e.message)}</p>`); });
+  </script>
+</Base>

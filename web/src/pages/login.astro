@@ -1,14 +1,18 @@
 ---
 import Base from "../layouts/Base.astro";
+import { MANDALA, FISH } from "../lib/motifs";
 ---
 <Base title="लॉग इन" app={false}>
+  <div class="login-mandala ms-still" aria-hidden="true" set:html={MANDALA}></div>
+  <div class="login-fish ms-still" style="left:7vw" aria-hidden="true" set:html={FISH}></div>
+  <div class="login-fish ms-still" style="right:7vw;transform:scaleX(-1)" aria-hidden="true" set:html={FISH}></div>
   <div class="mx-auto mt-[8vh] max-w-md animate-rise">
     <div class="mb-8 text-center">
       <div class="font-serif text-6xl leading-none text-ink">नालंदा</div>
       <div class="mt-2 text-sm font-bold tracking-[.3em] text-terracotta">NGIS · शिकायत सहायक</div>
       <div class="rule mx-auto mt-5 w-24"></div>
     </div>
-    <form id="f" class="card space-y-5 p-6 sm:p-8">
+    <form id="f" class="card space-y-5 bg-paper/95 p-6 sm:p-8">
       <div>
         <label for="u" class="mb-1.5 block font-semibold">यूज़रनेम · Username</label>
         <input id="u" name="username" class="field" autocomplete="username" autocapitalize="none" required />
@@ -35,7 +39,8 @@ import Base from "../layouts/Base.astro";
           username: (f.elements.namedItem("username") as HTMLInputElement).value,
           password: (f.elements.namedItem("password") as HTMLInputElement).value } });
         const next = new URLSearchParams(location.search).get("next");
-        location.href = next && next.startsWith("/") && !next.startsWith("//") ? next : "/";
+        document.getElementById("nav-veil")!.classList.add("on");   // dip to ink, then in
+        setTimeout(() => { location.href = next && next.startsWith("/") && !next.startsWith("//") ? next : "/"; }, 380);
       } catch (x: any) {
         err.textContent = x.status === 401 ? "यूज़रनेम या पासवर्ड गलत है · Wrong username or password" : x.message;
         err.classList.remove("hidden");

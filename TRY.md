@@ -4,6 +4,8 @@
 
 Username `sdo.hilsa`, password `nalanda123`. Everything in it is made up.
 
+It opens on the **welcome screen** from the original demo (the Madhubani painting). Press **प्रवेश करें · Enter Console**, then log in. The **English** button, top right, switches the whole site.
+
 Do these in order, about 5 minutes:
 
 1. **Home page.** You see today's work, and a red box: one officer hasn't replied.
@@ -23,7 +25,9 @@ Do these in order, about 5 minutes:
 12. **Set your own deadlines.** Same settings page → change the days next to any department.
 13. **Escalate.** Open a case → "⬆ ज़िले को भेजें". Log in as `dm.nalanda` (same password) and it's on the district's home page.
 14. **Consent.** Open a case → "👤 शिकायतकर्ता और जगह" → "सहमति दर्ज करें". "Withdrawn" permanently erases that citizen's details.
-15. **Licence and invoice.** As `dm.nalanda`: Menu → "🧾 महीने का हिसाब" → fill in the licence form.
+15. **Analytics.** Menu → "📊 विश्लेषण": the block map of Hilsa (click a block to see its cases), where letters go, and month by month.
+16. **Schemes.** Menu → "📜 योजनाएँ": central and Bihar schemes for each category, and who a case goes up to.
+17. **Licence and invoice.** As `dm.nalanda`: Menu → "🧾 महीने का हिसाब" → fill in the licence form.
 
 To start over with fresh sample letters, delete the folder `api/data/try`.
 

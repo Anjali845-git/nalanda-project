@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./heritage.css";
 
 /* Heritage tokens from DESIGN.md ("Manuscript Console"). */
 @theme {

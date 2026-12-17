@@ -1,0 +1,35 @@
+---
+import "../styles/global.css";
+import "../styles/splash.css";
+import { SPLASH_HTML } from "../lib/splash-html";
+---
+<!doctype html>
+<html lang="hi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#F4E7C8" />
+    <title>नालंदा · NGIS</title>
+    <link rel="icon" href="/c/icon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Noto+Serif+Devanagari:wght@400;700&family=Mukta:wght@400;500;600;700&display=swap" />
+  </head>
+  <body class="splash-page">
+    <Fragment set:html={SPLASH_HTML} />
+    <a id="enter" class="sp-cta" href="/">प्रवेश करें · Enter Console</a>
+    <button type="button" data-lang-toggle data-raw class="btn-quiet fixed right-5 top-5 z-[140] !min-h-10 !px-3 text-[15px]">English</button>
+    <div id="veil" class="ink-veil"></div>
+    <script>
+      import { start } from "../lib/i18n";
+      start();
+      const veil = document.getElementById("veil")!;
+      document.getElementById("enter")!.addEventListener("click", (e) => {
+        e.preventDefault();
+        try { sessionStorage.setItem("ngis-entered", "1"); } catch {}
+        veil.classList.add("on");
+        setTimeout(() => (location.href = "/"), 450);
+      });
+    </script>
+  </body>
+</html>
