@@ -219,6 +219,7 @@ import Hero from "../components/Hero.astro";
         }
       } catch (e: any) { toast(e.message, "err"); }
     });
+    if (new URLSearchParams(location.search).get("add") === "1") { history.replaceState(null, "", "/"); setTimeout(() => $("open-add").click(), 700); }
     $("close-add").addEventListener("click", () => dlg.close());
     dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
 

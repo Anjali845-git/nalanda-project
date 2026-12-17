@@ -61,8 +61,49 @@ const { title, app = true, bare = false } = Astro.props;
     </div>
     <p id="test-site" class="no-print hidden bg-madder px-4 py-2 text-center text-[15px] font-semibold text-[#FFF8EA]">परीक्षण साइट — असली पत्र या नाम न डालें · Test site: sample letters only</p>
     {app && (
+      <>
+      <div id="sb-scrim" class="sb-scrim no-print"></div>
+      <aside id="sidebar" class="sidebar no-print" aria-label="Menu">
+        <div class="tricolor"></div>
+        <div class="sb-brand">
+          <span class="sb-seal" aria-hidden="true">⚖</span>
+          <div><div class="sb-gov">बिहार सरकार</div><div class="sb-gov-en" data-raw>GOVERNMENT OF BIHAR</div></div>
+        </div>
+        <div class="sb-title"><div class="sb-ngis">NGIS</div><div class="sb-sub" data-raw>Nalanda Grievance<br />Intelligence System</div><div class="sb-office" id="sb-office"></div></div>
+        <nav class="sb-nav">
+          <a href="/" class="sb-link"><span class="sb-ic" aria-hidden="true">🏠</span><span>आज का सार · Today's Brief</span></a>
+          <a href="/cases/" class="sb-link"><span class="sb-ic" aria-hidden="true">📚</span><span>शिकायत रजिस्टर · Complaints</span></a>
+          <a href="/analytics/" class="sb-link hidden" data-senior><span class="sb-ic" aria-hidden="true">📊</span><span>विश्लेषण · Analytics</span></a>
+          <a href="/?add=1" class="sb-link"><span class="sb-ic" aria-hidden="true">📷</span><span>पत्र जोड़ें · Field Capture</span></a>
+          <a href="/schemes/" class="sb-link"><span class="sb-ic" aria-hidden="true">📜</span><span>योजनाएँ · Scheme Intelligence</span></a>
+          <a href="/departments/" class="sb-link"><span class="sb-ic" aria-hidden="true">🏛</span><span>विभाग · Departments</span></a>
+          <a href="/team/" class="sb-link"><span class="sb-ic" aria-hidden="true">👥</span><span>टीम और फ़ोन · Team</span></a>
+          <a href="/rules/" class="sb-link"><span class="sb-ic" aria-hidden="true">📖</span><span>नियम पूछें · Rules</span></a>
+          <div class="sb-cap sb-senior hidden" data-senior>प्रबंधन · Manage</div>
+          <a href="/settings/" class="sb-link hidden" data-senior><span class="sb-ic" aria-hidden="true">⚙</span><span>दफ़्तर के नियम · Office settings</span></a>
+          <a href="/status/" class="sb-link hidden" data-senior><span class="sb-ic" aria-hidden="true">🩺</span><span>सब ठीक है? · Status</span></a>
+          <a href="/statement/" class="sb-link hidden" data-senior><span class="sb-ic" aria-hidden="true">🧾</span><span>महीने का हिसाब · Statement</span></a>
+        </nav>
+        <div class="sb-foot">
+          <div class="sb-cap">OCR इंजन · OCR Engine</div>
+          <div id="sb-ocr" class="sb-meta">…</div>
+          <div class="sb-div"></div>
+          <div class="sb-meta"><span id="sb-clock" data-raw></span><br />जनसंख्या · Population <b>1,97,309</b><br />क्षेत्र · Area <b>140 km²</b><br />ग्राम · Villages <b>56</b> · प्रखंड · Blocks <b>20</b></div>
+        </div>
+      </aside>
+      <nav class="tabbar no-print" aria-label="Quick">
+        <a href="/" data-tab="/"><span aria-hidden="true">🏠</span>आज का सार · Brief</a>
+        <a href="/cases/" data-tab="/cases/"><span aria-hidden="true">📚</span>रजिस्टर · Cases</a>
+        <a href="/?add=1" class="tab-add" aria-label="Add a letter"><b aria-hidden="true">＋</b></a>
+        <a href="/schemes/" data-tab="/schemes/"><span aria-hidden="true">📜</span>योजनाएँ · Schemes</a>
+        <button type="button" id="tab-menu"><span aria-hidden="true">☰</span>मेनू · Menu</button>
+      </nav>
+      </>
+    )}
+    {app && (
       <header class="sticky top-0 z-30 border-b border-hair bg-parchment/90 backdrop-blur">
         <div class="mx-auto flex h-16 max-w-6xl items-center gap-4 px-4 sm:px-6">
+          <button type="button" id="sb-open" class="btn-quiet sb-burger !min-h-10 !px-3" aria-label="Menu">☰</button>
           <a href="/" class="flex items-center gap-3" aria-label="Home">
             <span class="mast-seal" aria-hidden="true">☸</span>
             <span class="flex items-baseline gap-2">
@@ -134,7 +175,11 @@ const { title, app = true, bare = false } = Astro.props;
         veil.classList.add("on");
         setTimeout(() => (location.href = a.href), 200);
       });
-      const tick = () => { const c = document.getElementById("clock"); if (c) c.textContent = new Date().toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }); };
+      const tick = () => {
+        const t = new Date().toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" });
+        const c = document.getElementById("clock"); if (c) c.textContent = t;
+        const s = document.getElementById("sb-clock"); if (s) s.textContent = new Date().toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" }) + " · " + t;
+      };
       tick(); setInterval(tick, 20000);
     </script>
     <script>
@@ -144,10 +189,29 @@ const { title, app = true, bare = false } = Astro.props;
     {app && (
       <script>
         import { api, getMe } from "../lib/api";
+        // the side menu: highlight where you are; on small screens it slides in
+        const here = location.pathname.replace(/index\.html$/, "");
+        const adding = location.search.includes("add=1");
+        document.querySelectorAll<HTMLAnchorElement>(".sb-link, .tabbar a[data-tab]").forEach((a) => {
+          const u = new URL(a.href, location.href);
+          const on = u.pathname === "/" ? here === "/" && !adding && !u.search : here.startsWith(u.pathname) && !u.search;
+          if (on || (adding && u.search.includes("add=1") && a.classList.contains("sb-link"))) { a.classList.add("on"); a.setAttribute("aria-current", "page"); }
+        });
+        const sb = document.getElementById("sidebar")!, scrim = document.getElementById("sb-scrim")!;
+        const drawer = (open: boolean) => { sb.classList.toggle("open", open); scrim.classList.toggle("on", open); document.body.classList.toggle("sb-lock", open); };
+        document.getElementById("sb-open")?.addEventListener("click", () => drawer(true));
+        document.getElementById("tab-menu")?.addEventListener("click", () => drawer(true));
+        scrim.addEventListener("click", () => drawer(false));
+        addEventListener("keydown", (e) => e.key === "Escape" && drawer(false));
+        api("/api/status").then((s: any) => {
+          document.getElementById("sb-ocr")!.innerHTML = s.ai_reading
+            ? '<span style="color:#4F7C3A">✓ OCR सक्रिय · reading photos</span>' : '<span style="color:#93312B">⚠ OCR निष्क्रिय · not connected</span>';
+        }).catch(() => { document.getElementById("sb-ocr")!.parentElement!.style.display = "none"; });
         getMe().then((me) => {
           document.getElementById("user-name")!.textContent = me.name;
           if (me.role !== "clerk") document.querySelectorAll("[data-senior]").forEach((a) => a.classList.replace("hidden", "block"));
           const o = me.office;
+          document.getElementById("sb-office")!.textContent = o.name_hi ? `${o.name_hi} · ${o.name}` : o.name;
           document.getElementById("office-name")!.textContent =
             `· ${o.name_hi ? o.name_hi + " · " : ""}${o.name} ${o.kind === "subdivision" ? "अनुमंडल" : ""}`;
         }).catch(() => {});
