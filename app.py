@@ -159,10 +159,10 @@ if not st.session_state.get("entered", False):
 # GEMINI
 # ══════════════════════════════════════════════════════════════════════
 _GEMINI_CHAIN = [
-    "gemini-2.0-flash",        # primary — stable, fast, free-tier
-    "gemini-2.0-flash-lite",   # lighter fallback
-    "gemini-1.5-flash",        # proven stable fallback
-    "gemini-2.5-flash",        # may be preview-gated; try last
+    "gemini-3.5-flash-lite",   # primary — current, fast, free-tier
+    "gemini-3.5-flash",        # stronger fallback
+    "gemini-2.0-flash",        # older fallbacks (Google has retired some)
+    "gemini-2.5-flash",
     "gemini-flash-latest",     # alias
     "gemini-flash-lite-latest",# alias
 ]

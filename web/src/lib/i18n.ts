@@ -71,7 +71,7 @@ const WORDS: Record<string, string> = {
   "हर श्रेणी की केंद्रीय और बिहार की योजनाएँ, किसे लिखना है, और मामला ऊपर कैसे जाएगा।": "Central and Bihar schemes for each category, who to write to, and how a case escalates.",
   "किसी प्रखंड पर क्लिक करें — उसके मामले नीचे दिखेंगे।": "Click a block to see its cases below.",
   "बिहार सरकार": "Government of Bihar", "प्रबंधन · Manage": "Manage", "आज का सार · Today's Brief": "Today's Brief", "शिकायत रजिस्टर · Complaints": "Complaints",
-  "पत्र जोड़ें · Field Capture": "Field Capture", "योजनाएँ · Scheme Intelligence": "Scheme Intelligence", "मेनू · Menu": "Menu", "रजिस्टर · Cases": "Cases", "योजनाएँ · Schemes": "Schemes", "आज का सार · Brief": "Brief",
+  "पत्र जोड़ें · Field Capture": "Field Capture", "योजनाएँ · Scheme Intelligence": "Scheme Intelligence", "मेनू · Menu": "Menu", "मूल डेमो · Original demo": "Original demo", "रजिस्टर · Cases": "Cases", "योजनाएँ · Schemes": "Schemes", "आज का सार · Brief": "Brief",
   "OCR इंजन · OCR Engine": "OCR Engine", "OCR सक्रिय · reading photos": "OCR active · reading photos", "OCR निष्क्रिय · not connected": "OCR off · not connected",
   "स्वागत है": "Welcome", "हर पत्र, एक आवाज़": "", "प्रवेश करें · Sign in": "Sign in",
   "टीम": "Team", "कुल पत्र": "", "विभाग चुनना बाकी": "", "AI की कतार में": "", "AI से नहीं पढ़े गए": "", "माँगें": "", "गड़बड़ियाँ": "", "रफ़्तार": "", "मिनट से चालू": "",

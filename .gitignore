@@ -18,3 +18,4 @@ logs-*.txt
 !.streamlit/secrets.toml.example
 # Local SQLite database + WAL sidecars
 data/
+.demo-venv/

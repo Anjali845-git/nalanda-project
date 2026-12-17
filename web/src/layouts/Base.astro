@@ -79,6 +79,7 @@ const { title, app = true, bare = false } = Astro.props;
           <a href="/departments/" class="sb-link"><span class="sb-ic" aria-hidden="true">🏛</span><span>विभाग · Departments</span></a>
           <a href="/team/" class="sb-link"><span class="sb-ic" aria-hidden="true">👥</span><span>टीम और फ़ोन · Team</span></a>
           <a href="/rules/" class="sb-link"><span class="sb-ic" aria-hidden="true">📖</span><span>नियम पूछें · Rules</span></a>
+          <a href="#" id="sb-og" target="_blank" rel="noopener" class="sb-link"><span class="sb-ic" aria-hidden="true">🪔</span><span>मूल डेमो · Original demo</span></a>
           <div class="sb-cap sb-senior hidden" data-senior>प्रबंधन · Manage</div>
           <a href="/settings/" class="sb-link hidden" data-senior><span class="sb-ic" aria-hidden="true">⚙</span><span>दफ़्तर के नियम · Office settings</span></a>
           <a href="/status/" class="sb-link hidden" data-senior><span class="sb-ic" aria-hidden="true">🩺</span><span>सब ठीक है? · Status</span></a>
@@ -197,6 +198,7 @@ const { title, app = true, bare = false } = Astro.props;
           const on = u.pathname === "/" ? here === "/" && !adding && !u.search : here.startsWith(u.pathname) && !u.search;
           if (on || (adding && u.search.includes("add=1") && a.classList.contains("sb-link"))) { a.classList.add("on"); a.setAttribute("aria-current", "page"); }
         });
+        (document.getElementById("sb-og") as HTMLAnchorElement).href = `${location.protocol}//${location.hostname}:8502/`;
         const sb = document.getElementById("sidebar")!, scrim = document.getElementById("sb-scrim")!;
         const drawer = (open: boolean) => { sb.classList.toggle("open", open); scrim.classList.toggle("on", open); document.body.classList.toggle("sb-lock", open); };
         document.getElementById("sb-open")?.addEventListener("click", () => drawer(true));

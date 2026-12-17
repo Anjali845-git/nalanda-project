@@ -31,8 +31,14 @@ echo "  │                                          │"
 echo "  │  Username:  sdo.hilsa                    │"
 echo "  │  Password:  nalanda123                   │"
 echo "  │                                          │"
+echo "  │  Original demo (whole) :  localhost:8502 │"
 echo "  │  Keep this window open while you try it. │"
 echo "  └──────────────────────────────────────────┘"
 echo
 [ -z "$NGIS_NO_BROWSER" ] && (for _ in $(seq 30); do curl -sf "localhost:$PORT/api/health" >/dev/null && { open "http://localhost:$PORT"; break; }; sleep 1; done) &
-exec .venv/bin/uvicorn ngis.main:app --host 127.0.0.1 --port $PORT --log-level warning
+# The original Streamlit demo, kept whole, runs beside the website (menu → "Original demo").
+if [ -x ../.demo-venv/bin/streamlit ] || { command -v python3.12 >/dev/null && python3.12 -m venv ../.demo-venv && ../.demo-venv/bin/pip install -q -r ../requirements.txt; }; then
+  (cd .. && .demo-venv/bin/streamlit run app.py --server.port 8502 --server.headless true --browser.gatherUsageStats false >/dev/null 2>&1) &
+fi
+trap 'kill 0' EXIT
+.venv/bin/uvicorn ngis.main:app --host 127.0.0.1 --port $PORT --log-level warning
